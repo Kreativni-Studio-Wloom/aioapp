@@ -92,14 +92,22 @@ self.addEventListener("push", (event) => {
     data = { title: "AIO", body: event.data ? event.data.text() : "" };
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || "AIO", {
-      body: data.body || "",
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
-      tag: data.tag,
-      renotify: !!data.tag,
-      data: { url: data.url || "/" },
-    }),
+    self.registration
+      .showNotification(data.title || "AIO", {
+        body: data.body || "",
+        icon: "/icon-192.png",
+        badge: "/icon-192.png",
+        tag: data.tag,
+        renotify: !!data.tag,
+        data: { url: data.url || "/" },
+      })
+      // rest alarm while the app is open on screen: the page already beeped, so drop the banner.
+      // (iOS requires every push to show a notification, hence show-then-close rather than skipping.)
+      .then(() => (data.tag === "aio-rest" ? self.clients.matchAll({ type: "window" }) : []))
+      .then((wins) => {
+        if (!wins.some((w) => w.visibilityState === "visible" && w.focused)) return;
+        return self.registration.getNotifications({ tag: "aio-rest" }).then((ns) => ns.forEach((n) => n.close()));
+      }),
   );
 });
 

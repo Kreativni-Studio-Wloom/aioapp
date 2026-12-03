@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { forwardRef, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { DateInput } from "./date-input";
 
 /* ── Button ─────────────────────────────────────────────── */
 
@@ -50,6 +51,8 @@ const fieldBase =
   "w-full rounded-xl bg-bg-elev border border-line px-3.5 text-fg placeholder:text-subtle outline-none transition-colors focus:border-fg/40 disabled:opacity-50";
 
 export const Input = forwardRef<HTMLInputElement, ComponentProps<"input">>(function Input({ className, ...props }, ref) {
+  // every date field in the app shows "3. 12. 2026" instead of the platform's native rendering
+  if (props.type === "date") return <DateInput className={className} {...props} />;
   return <input ref={ref} className={cn(fieldBase, "h-11 md:h-10", className)} {...props} />;
 });
 

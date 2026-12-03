@@ -7,6 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { isoDate } from "@/lib/format";
 import { str, toNum, type ActionResult } from "@/lib/utils";
 import * as svc from "@/lib/workout/service";
+import * as restPush from "@/lib/workout/rest-push";
 import { EQUIPMENT } from "@/lib/workout/constants";
 
 async function run<T>(fn: (userId: string) => Promise<T>, revalidate: string[] = []): Promise<ActionResult<T>> {
@@ -247,4 +248,15 @@ export async function swapDaysThisWeekAction(dayIdA: string, dayIdB: string) {
 
 export async function resetWeekPlanAction() {
   return run((uid) => svc.resetWeekPlan(uid), ["/workout", "/"]);
+}
+
+/* ── Rest push (fires while the app is suspended) ── */
+
+export async function scheduleRestPushAction(workoutId: string, delayMs: number, label: string) {
+  const delay = z.number().finite().min(0).max(60 * 60_000).parse(delayMs);
+  return run((uid) => restPush.scheduleRestAlarm(uid, uuid.parse(workoutId), delay, z.string().max(500).parse(label)));
+}
+
+export async function cancelRestPushAction() {
+  return run((uid) => restPush.cancelRestAlarm(uid));
 }

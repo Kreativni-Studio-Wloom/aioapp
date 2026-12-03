@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Field, Input } from "@/components/ui";
-import { Spinner, SubmitButton } from "@/components/ui/client";
-import { forgotPassword, login, register, resetPassword, type AuthState } from "./actions";
+import { KeyRound } from "lucide-react";
+import { Button, Field, Input } from "@/components/ui";
+import { Segmented, Spinner, SubmitButton } from "@/components/ui/client";
+import { passkeyCancelled, passkeyError, passkeySupported, supabaseBrowser, type SupabasePublic } from "@/lib/passkey";
+import { forgotPassword, login, passkeySignedIn, register, resetPassword, type AuthState } from "./actions";
 
 type Mode = "login" | "register" | "forgot" | "reset";
 
@@ -24,12 +26,57 @@ const PENDING: Record<Mode, string> = {
   reset: "Ukládám…",
 };
 
+const noopSubscribe = () => () => {};
+
 const linkCls = "text-fg underline-offset-4 hover:underline";
 
-export function AuthForm({ mode, next, notice }: { mode: Mode; next?: string; notice?: string }) {
+export function AuthForm({ mode, next, notice, supabase }: { mode: Mode; next?: string; notice?: string; supabase?: SupabasePublic | null }) {
   const [state, action] = useActionState<AuthState, FormData>(ACTIONS[mode], undefined);
   const done = !!state?.info && (mode === "register" || mode === "forgot");
-  const redirectTo = state?.redirectTo;
+  const canPasskey = useSyncExternalStore(noopSubscribe, () => !!supabase && passkeySupported(), () => false);
+  const [method, setMethod] = useState<"password" | "passkey">("password");
+  const passkeyMode = mode === "register" && canPasskey && method === "passkey";
+  const [pk, setPk] = useState<{ pending?: boolean; error?: string; redirectTo?: string }>({});
+  const conditional = useRef<AbortController | null>(null);
+  const redirectTo = state?.redirectTo ?? pk.redirectTo;
+  const error = pk.error ?? state?.error;
+
+  async function finishPasskey(signIn: () => ReturnType<ReturnType<typeof supabaseBrowser>["auth"]["signInWithPasskey"]>, modal: boolean) {
+    if (modal) setPk({ pending: true });
+    const { data, error } = await signIn();
+    if (error || !data?.session) {
+      // the silent autofill request only speaks up once the user actually picked a passkey
+      const setupProblem = /fetch|network|disabled|not enabled/i.test(error?.message ?? "") || (error as { status?: number } | null)?.status === 404;
+      if (modal) setPk(passkeyCancelled(error) ? {} : { error: passkeyError(error) });
+      else if (!passkeyCancelled(error) && !setupProblem) setPk({ error: passkeyError(error) });
+      return;
+    }
+    setPk({ pending: true });
+    const r = await passkeySignedIn(next ?? "/");
+    setPk(r?.redirectTo ? { redirectTo: r.redirectTo } : { error: r?.error });
+  }
+
+  // passkey autofill: the browser offers saved passkeys right in the e-mail field
+  useEffect(() => {
+    if (mode !== "login" || !canPasskey || !supabase) return;
+    const ctrl = new AbortController();
+    conditional.current = ctrl;
+    (async () => {
+      if (!(await PublicKeyCredential.isConditionalMediationAvailable?.())) return;
+      if (ctrl.signal.aborted) return;
+      const client = supabaseBrowser(supabase);
+      await finishPasskey(() => client.auth.signInWithPasskey({ options: { mediation: "conditional", signal: ctrl.signal } }), false);
+    })();
+    return () => ctrl.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, canPasskey, supabase]);
+
+  function passkeyLogin() {
+    if (!supabase) return;
+    conditional.current?.abort(); // one WebAuthn request at a time
+    const client = supabaseBrowser(supabase);
+    finishPasskey(() => client.auth.signInWithPasskey(), true);
+  }
 
   // full page load: the app shell and dashboard render fresh with the new session cookies
   useEffect(() => {
@@ -51,6 +98,24 @@ export function AuthForm({ mode, next, notice }: { mode: Mode; next?: string; no
         <>
           {mode === "reset" && <p className="text-sm text-muted">Zvol si nové heslo.</p>}
           {mode === "forgot" && <p className="text-sm text-muted">Pošleme ti e-mail s odkazem pro nastavení nového hesla.</p>}
+          {mode === "register" && canPasskey && (
+            <>
+              <input type="hidden" name="method" value={method} />
+              <Segmented
+                value={method}
+                onChange={setMethod}
+                layoutId="register-method"
+                className="w-full"
+                options={[
+                  { value: "password", label: "Heslo" },
+                  { value: "passkey", label: "Passkey" },
+                ]}
+              />
+              {method === "passkey" && (
+                <p className="text-sm text-muted">Bez hesla – přihlásíš se Face ID, Touch ID nebo zámkem zařízení. Passkey vytvoříme hned po registraci.</p>
+              )}
+            </>
+          )}
           {mode === "register" && (
             <Field label="Jméno">
               <Input name="name" autoComplete="name" placeholder="Volitelné" />
@@ -58,10 +123,17 @@ export function AuthForm({ mode, next, notice }: { mode: Mode; next?: string; no
           )}
           {mode !== "reset" && (
             <Field label="E-mail">
-              <Input name="email" type="email" autoComplete="email" inputMode="email" required autoFocus />
+              <Input
+                name="email"
+                type="email"
+                autoComplete={mode === "login" && canPasskey ? "username webauthn" : "email"}
+                inputMode="email"
+                required
+                autoFocus
+              />
             </Field>
           )}
-          {mode !== "forgot" && (
+          {mode !== "forgot" && !passkeyMode && (
             <Field label={mode === "reset" ? "Nové heslo" : "Heslo"}>
               <Input
                 name="password"
@@ -73,7 +145,7 @@ export function AuthForm({ mode, next, notice }: { mode: Mode; next?: string; no
               />
             </Field>
           )}
-          {(mode === "register" || mode === "reset") && (
+          {(mode === "register" || mode === "reset") && !passkeyMode && (
             <Field label="Heslo znovu">
               <Input name="password2" type="password" autoComplete="new-password" required minLength={8} />
             </Field>
@@ -110,9 +182,9 @@ export function AuthForm({ mode, next, notice }: { mode: Mode; next?: string; no
       )}
 
       <AnimatePresence>
-        {state?.error && (
+        {error && (
           <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="text-sm text-neg">
-            {state.error}
+            {error}
           </motion.p>
         )}
         {state?.info && (
@@ -123,15 +195,32 @@ export function AuthForm({ mode, next, notice }: { mode: Mode; next?: string; no
       </AnimatePresence>
 
       {!done && (
-        <SubmitButton size="lg" className="mt-2 w-full" pendingText={PENDING[mode]} disabled={!!redirectTo}>
+        <SubmitButton size="lg" className="mt-2 w-full" pendingText={PENDING[mode]} disabled={!!redirectTo || pk.pending}>
           {redirectTo ? (
             <>
               <Spinner /> Načítám aplikaci…
+            </>
+          ) : passkeyMode ? (
+            <>
+              <KeyRound className="h-4 w-4" /> Vytvořit účet s passkey
             </>
           ) : (
             SUBMIT[mode]
           )}
         </SubmitButton>
+      )}
+
+      {mode === "login" && canPasskey && !redirectTo && (
+        <>
+          <div className="flex items-center gap-3 text-xs text-muted">
+            <span className="h-px flex-1 bg-line" />
+            nebo
+            <span className="h-px flex-1 bg-line" />
+          </div>
+          <Button size="lg" variant="secondary" className="w-full" onClick={passkeyLogin} disabled={pk.pending}>
+            {pk.pending ? <Spinner /> : <KeyRound className="h-4 w-4" />} Přihlásit přes passkey
+          </Button>
+        </>
       )}
 
       <div className="space-y-2 text-center text-sm text-muted">

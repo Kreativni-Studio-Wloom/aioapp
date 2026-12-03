@@ -517,6 +517,19 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   createdAt: createdAt(),
 });
 
+/** Pending "rest is over" push for a running workout: one per user, fired by Supabase pg_cron (see scripts/rest-push-cron.sql). */
+export const restAlarms = pgTable("rest_alarms", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  workoutId: uuid("workout_id").notNull(),
+  fireAt: timestamp("fire_at", { withTimezone: true }).notNull(),
+  label: text("label").notNull().default(""),
+  // set by the cron job when it hands the alarm to /api/cron/rest, so it's sent only once
+  dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (tb) => [index("rest_alarms_fire_at_idx").on(tb.fireAt)]);
+
 export const goals = pgTable("goals", {
   id: id(),
   userId: userRef(),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Input } from "@/components/ui";
 import { Segmented, Sheet } from "@/components/ui/client";
 import { toNum } from "@/lib/utils";
@@ -9,9 +9,17 @@ import { fmtKg, platesPerSide } from "@/lib/workout/calc";
 const PLATE_HEIGHT: Record<number, number> = { 25: 100, 20: 92, 15: 80, 10: 66, 5: 50, 2.5: 40, 1.25: 32 };
 
 export function PlateCalculator({ open, initialKg, onClose }: { open: boolean; initialKg: number; onClose: () => void }) {
+  // Remount the body on every open (fresh value), but keep showing the last weight while the sheet
+  // slides out – the parent resets initialKg to 0 on close, which used to empty the sheet mid-animation.
+  const [session, setSession] = useState({ n: 0, kg: initialKg });
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setSession((s) => ({ n: s.n + 1, kg: initialKg }));
+  }
   return (
     <Sheet open={open} onClose={onClose} title="Kalkulačka kotoučů">
-      {open && <PlateBody key={initialKg} initialKg={initialKg} />}
+      <PlateBody key={session.n} initialKg={session.kg} />
     </Sheet>
   );
 }
@@ -21,6 +29,14 @@ function PlateBody({ initialKg }: { initialKg: number }) {
   const [bar, setBar] = useState<"20" | "15" | "10">("20");
   const total = toNum(value) ?? 0;
   const barKg = Number(bar);
+  const inputRef = useRef<HTMLInputElement>(null);
+  // No autoFocus: on phones it fires while the sheet is still sliding in, iOS scrolls the page to
+  // reveal the field and the keyboard covers the bar. Desktop only, after the open animation.
+  useEffect(() => {
+    if (!window.matchMedia("(pointer: fine)").matches) return;
+    const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 300);
+    return () => clearTimeout(t);
+  }, []);
   const { plates, remainder } = platesPerSide(total, barKg);
 
   return (
@@ -28,11 +44,13 @@ function PlateBody({ initialKg }: { initialKg: number }) {
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
           <Input
+            ref={inputRef}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             inputMode="decimal"
             className="num h-14 pr-10 text-center text-2xl font-semibold"
-            autoFocus
+            enterKeyHint="done"
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
             onFocus={(e) => e.target.select()}
           />
           <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-muted">kg</span>

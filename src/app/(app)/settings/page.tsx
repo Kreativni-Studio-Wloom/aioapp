@@ -8,6 +8,8 @@ import { aiModel, availableProviders, currentProvider, PROVIDER_LABEL } from "@/
 import { logout } from "../../(auth)/actions";
 import { AccountForm, PasswordForm, ThemeSwitch, AiProviderSwitch, ApiKeys, PushToggle, SignOutOthers, InstallHelp, DeleteAccount } from "./client";
 import { LegalLinks } from "@/components/legal-links";
+import { PasskeyManager } from "@/components/passkeys";
+import { supabasePublic } from "@/lib/supabase";
 
 export const metadata = { title: "Nastavení" };
 
@@ -21,6 +23,7 @@ export default async function SettingsPage() {
     .orderBy(desc(t.apiKeys.createdAt));
   const providers = availableProviders();
   const provider = await currentProvider();
+  const supabase = supabasePublic();
   const theme = (await cookies()).get("theme")?.value === "light" ? "light" : "dark";
 
   return (
@@ -98,6 +101,11 @@ export default async function SettingsPage() {
 
       <SectionTitle>Zabezpečení</SectionTitle>
       <Card className="space-y-5">
+        {supabase && (
+          <div className="border-b border-line pb-5">
+            <PasskeyManager supabase={supabase} />
+          </div>
+        )}
         <PasswordForm />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
           <div className="text-sm text-muted">Přihlášení spravuje Supabase Auth</div>

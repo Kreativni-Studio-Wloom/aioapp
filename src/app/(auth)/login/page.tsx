@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/auth";
+import { supabasePublic } from "@/lib/supabase";
 import { AuthForm } from "../auth-form";
 
 export const metadata = { title: "Přihlášení" };
@@ -18,6 +19,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       mode="login"
       next={typeof next === "string" ? next : undefined}
       notice={typeof m === "string" ? NOTICES[m] : undefined}
+      supabase={supabasePublic()}
     />
   );
 }

@@ -12,6 +12,13 @@ export function supabaseConfigured() {
   return !!(supabaseUrl() && supabaseKey());
 }
 
+/** URL + publishable key for the browser client (passkeys run the WebAuthn ceremony client-side). */
+export function supabasePublic() {
+  const url = supabaseUrl();
+  const key = supabaseKey();
+  return url && key ? { url, key } : null;
+}
+
 /** Supabase client bound to the request cookies (server components, server actions, route handlers). */
 export async function supabaseServer() {
   const url = supabaseUrl();

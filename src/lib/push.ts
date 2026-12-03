@@ -16,14 +16,14 @@ function configure() {
 export type PushPayload = { title: string; body: string; url?: string; tag?: string };
 
 /** Send a push to all of a user's subscribed devices. Returns how many were delivered. */
-export async function sendPush(userId: string, payload: PushPayload) {
+export async function sendPush(userId: string, payload: PushPayload, opts: { ttl?: number; urgency?: "very-low" | "low" | "normal" | "high" } = {}) {
   if (!configure()) return 0;
   const subs = await db.select().from(t.pushSubscriptions).where(eq(t.pushSubscriptions.userId, userId));
   let sent = 0;
   await Promise.all(
     subs.map(async (s) => {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload), { TTL: 3600 });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload), { TTL: opts.ttl ?? 3600, urgency: opts.urgency ?? "normal" });
         sent++;
       } catch (e: unknown) {
         const code = (e as { statusCode?: number }).statusCode;

@@ -1,11 +1,12 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, t } from "@/db";
-import { ensureAppUser, registrationOpen } from "@/lib/auth";
+import { ensureAppUser, getUser, registrationOpen } from "@/lib/auth";
 import { appOrigin } from "@/lib/env";
 import { supabaseConfigured, supabaseServer } from "@/lib/supabase";
 
@@ -70,11 +71,15 @@ export async function register(_: AuthState, form: FormData): Promise<AuthState>
   if (!supabaseConfigured()) return NOT_CONFIGURED;
   if (await registrationClosed()) return { error: "Registrace jsou uzavřené." };
 
+  // passkey sign-up: the account gets a random password nobody knows (it can be set later via
+  // "Zapomenuté heslo"); the passkey itself is created right after, on /passkey-setup
+  const withPasskey = form.get("method") === "passkey";
+  const pass = withPasskey ? `${randomBytes(24).toString("base64url")}aA1!` : form.get("password");
   const parsed = z
     .object({ email, password, name: z.string().trim().max(80).optional() })
-    .safeParse({ email: form.get("email"), password: form.get("password"), name: form.get("name") || undefined });
+    .safeParse({ email: form.get("email"), password: pass, name: form.get("name") || undefined });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Neplatné údaje." };
-  if (form.get("password") !== form.get("password2")) return { error: "Hesla se neshodují." };
+  if (!withPasskey && form.get("password") !== form.get("password2")) return { error: "Hesla se neshodují." };
   if (form.get("terms") !== "on") return { error: "Pro registraci je potřeba souhlasit s podmínkami užívání." };
   if (form.get("health") !== "on") return { error: "Bez souhlasu se zpracováním údajů o zdraví nemůžeme trénink a výživu vést." };
   const consentAt = new Date().toISOString();
@@ -85,7 +90,7 @@ export async function register(_: AuthState, form: FormData): Promise<AuthState>
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
-      emailRedirectTo: `${await origin()}/auth/callback`,
+      emailRedirectTo: `${await origin()}/auth/callback${withPasskey ? "?next=/passkey-setup" : ""}`,
       data: { ...(parsed.data.name ? { name: parsed.data.name } : {}), consents },
     },
   });
@@ -94,9 +99,26 @@ export async function register(_: AuthState, form: FormData): Promise<AuthState>
   // e-mail confirmation turned off in Supabase → signed in right away
   if (data.session && data.user?.email) {
     await ensureAppUser(data.user.email, parsed.data.name);
-    return { redirectTo: "/" };
+    return { redirectTo: withPasskey ? "/passkey-setup" : "/" };
   }
-  return { info: `Poslali jsme potvrzovací e-mail na ${parsed.data.email}. Klikni na odkaz v něm a jsi přihlášený.` };
+  return {
+    info: withPasskey
+      ? `Poslali jsme potvrzovací e-mail na ${parsed.data.email}. Po kliknutí na odkaz si vytvoříš passkey.`
+      : `Poslali jsme potvrzovací e-mail na ${parsed.data.email}. Klikni na odkaz v něm a jsi přihlášený.`,
+  };
+}
+
+/** After a passkey sign-in in the browser: make sure the app user exists, then tell the form where to go. */
+export async function passkeySignedIn(next: string): Promise<AuthState> {
+  if (!supabaseConfigured()) return NOT_CONFIGURED;
+  const supabase = await supabaseServer();
+  const { data } = await supabase.auth.getClaims();
+  if (!data?.claims) return { error: "Přihlášení se nepovedlo, zkus to znovu." };
+  if (!(await getUser())) {
+    await supabase.auth.signOut();
+    return { error: "Registrace nových účtů jsou uzavřené." };
+  }
+  return { redirectTo: safeNext(next) };
 }
 
 export async function forgotPassword(_: AuthState, form: FormData): Promise<AuthState> {

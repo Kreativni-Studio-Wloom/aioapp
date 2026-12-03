@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cancelRestPushAction, scheduleRestPushAction } from "../../actions";
 
 const KEY = "aio.workout.rest.v1";
 export type RestState = { endAt: number; total: number; label: string; workoutId: string } | null;
@@ -72,12 +73,31 @@ function notify(label: string) {
   } catch {}
 }
 
+/* ── Server push: the only alert that reaches a locked phone (iOS suspends this page's JS) ── */
+
+let pushScheduled = false;
+
+function schedulePush(workoutId: string, endAt: number, label: string) {
+  pushScheduled = false;
+  scheduleRestPushAction(workoutId, Math.max(0, endAt - Date.now()), label)
+    .then((r) => {
+      pushScheduled = r.ok;
+    })
+    .catch(() => {});
+}
+
+function cancelPush() {
+  pushScheduled = false;
+  cancelRestPushAction().catch(() => {});
+}
+
 function alarm(label: string) {
   try {
     navigator.vibrate?.([250, 120, 250, 120, 400]);
   } catch {}
   beep();
-  notify(label);
+  // the server push covers this; a local one would only duplicate it
+  if (!pushScheduled) notify(label);
 }
 
 /** Rest timer that survives reloads / app switching (end timestamp in localStorage). */
@@ -90,6 +110,10 @@ export function useRestTimer(workoutId: string) {
   });
   const [now, setNow] = useState(() => Date.now());
   const firedFor = useRef<number | null>(null);
+  const restRef = useRef(rest);
+  useEffect(() => {
+    restRef.current = rest;
+  }, [rest]);
 
   useEffect(() => {
     if (!rest) return;
@@ -125,22 +149,28 @@ export function useRestTimer(workoutId: string) {
       const s = { endAt: Date.now() + seconds * 1000, total: seconds, label, workoutId };
       save(s);
       setNow(Date.now());
+      restRef.current = s;
       setRest(s);
+      schedulePush(workoutId, s.endAt, label);
     },
     [workoutId],
   );
   const adjust = useCallback((delta: number) => {
-    setRest((cur) => {
-      if (!cur) return cur;
-      const endAt = Math.max(Date.now() + 1000, cur.endAt + delta * 1000);
-      const s = { ...cur, endAt, total: Math.max(cur.total + delta, 1) };
-      save(s);
-      return s;
-    });
+    const cur = restRef.current;
+    if (!cur) return;
+    const endAt = Math.max(Date.now() + 1000, cur.endAt + delta * 1000);
+    const s = { ...cur, endAt, total: Math.max(cur.total + delta, 1) };
+    save(s);
+    restRef.current = s;
+    setRest(s);
+    schedulePush(s.workoutId, s.endAt, s.label);
   }, []);
   const skip = useCallback(() => {
+    const had = restRef.current;
     save(null);
+    restRef.current = null;
     setRest(null);
+    if (had && had.endAt > Date.now()) cancelPush();
   }, []);
 
   const remaining = rest ? Math.max(0, Math.ceil((rest.endAt - now) / 1000)) : 0;
