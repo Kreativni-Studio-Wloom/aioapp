@@ -56,6 +56,22 @@
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Fixed page margins on phones: nothing may push the page wider than the screen.
+   `clip` (not `hidden`) keeps position: sticky working. */
+html,
+body {
+  overflow-x: clip;
+}
+/* grid/flex items default to min-width: auto and refuse to shrink below their content
+   (long names, big amounts) – let them shrink so truncate/wrap can do its job */
+.grid > *,
+main {
+  min-width: 0;
+}
+main {
+  overflow-wrap: break-word;
+}
+
 html {
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;

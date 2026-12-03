@@ -89,7 +89,7 @@ export function DashboardEditor({ config }: { config: DashboardConfig }) {
                   layout
                   key={w.id}
                   transition={{ type: "spring", damping: 30, stiffness: 400 }}
-                  className={cn("flex items-center gap-2 rounded-2xl bg-card p-2 pl-3", !w.visible && "opacity-55")}
+                  className={cn("flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-2xl bg-card p-2 pl-3 sm:flex-nowrap", !w.visible && "opacity-55")}
                 >
                   <button
                     onClick={() => patch(i, { visible: !w.visible })}
@@ -104,7 +104,7 @@ export function DashboardEditor({ config }: { config: DashboardConfig }) {
                     value={w.size}
                     onChange={(size: WidgetSize) => patch(i, { size })}
                     options={(Object.keys(SIZES) as WidgetSize[]).map((s) => ({ value: s, label: SIZES[s] }))}
-                    className="shrink-0 [&_button]:px-2 [&_button]:text-xs"
+                    className="order-last w-full [&_button]:px-2 [&_button]:text-xs sm:order-none sm:w-auto sm:shrink-0"
                   />
                   <div className="flex shrink-0 flex-col">
                     <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded-md p-1 text-muted hover:text-fg disabled:opacity-25" aria-label="Posunout nahoru">
