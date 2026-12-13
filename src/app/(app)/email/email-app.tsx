@@ -141,6 +141,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   const [contacts, setContacts] = useState<string[]>([]);
   const swipe = useSwipeSettings();
   const searchRef = useRef<HTMLInputElement>(null);
+  const readerPane = useRef<HTMLDivElement>(null);
   const reqId = useRef(0);
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
@@ -270,6 +271,11 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
 
   // live updates: every few seconds the app asks whether anything changed in Gmail (one cheap call);
   // only then the list and the counts are reloaded – new mail shows up within seconds
+  // the reader pane scrolls on its own on desktop: start each opened e-mail at the top
+  useEffect(() => {
+    readerPane.current?.scrollTo({ top: 0 });
+  }, [selected]);
+
   const lastHid = useRef<string | null>(null);
   const loadThreadsRef = useRef(loadThreads);
   loadThreadsRef.current = loadThreads;
@@ -572,6 +578,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
 
   return (
     <Shell
+      fill
       actions={
         <>
           <Button variant="ghost" size="icon" aria-label="Nastavení e-mailu" title="Nastavení e-mailu" onClick={() => setSigOpen(true)} disabled={!meta}>
@@ -583,9 +590,9 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         </>
       }
     >
-      <div className={cn("md:grid md:grid-cols-[minmax(320px,420px)_1fr] md:gap-6", selected && "max-md:[&>.mail-list]:hidden")}>
+      <div className={cn("md:grid md:min-h-0 md:flex-1 md:grid-cols-[minmax(320px,420px)_1fr] md:gap-6", selected && "max-md:[&>.mail-list]:hidden")}>
         {/* ── list column ── */}
-        <div className="mail-list min-w-0 md:sticky md:top-6 md:flex md:max-h-[calc(100dvh-3rem)] md:flex-col">
+        <div className="mail-list min-w-0 md:flex md:min-h-0 md:flex-col">
           {/* mailboxes */}
           <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-3 md:mx-0 md:flex-wrap md:px-0">
             {meta ? (
@@ -682,7 +689,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
             {loading && threads.length > 0 && <div className="mail-progress absolute inset-y-0 w-1/3 rounded-full bg-fg/50" />}
           </div>
 
-          <div className="no-scrollbar min-h-0 md:-mx-2 md:flex-1 md:overflow-y-auto md:px-2">
+          <div className="no-scrollbar min-h-0 md:-mx-2 md:flex-1 md:overflow-y-auto md:overscroll-contain md:px-2">
             {listError && !threads.length ? (
               <Empty title="Seznam se nenačetl" action={<Button size="sm" onClick={() => loadThreads(false)}>Zkusit znovu</Button>}>
                 {listError}
@@ -730,7 +737,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         </div>
 
         {/* ── reader column ── */}
-        <div className={cn("min-w-0", !selected && "max-md:hidden")}>
+        <div ref={readerPane} className={cn("min-w-0 md:min-h-0 md:overflow-y-auto md:overscroll-contain md:pr-2", !selected && "max-md:hidden")}>
           {selected ? (
             detail && detail.id === selected ? (
               <Reader
@@ -776,9 +783,10 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   );
 }
 
-function Shell({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
+function Shell({ children, actions, fill }: { children: React.ReactNode; actions?: React.ReactNode; fill?: boolean }) {
+  // fill: on desktop the page itself doesn't scroll — the list and the open e-mail scroll separately
   return (
-    <div>
+    <div className={cn(fill && "md:flex md:h-[calc(100dvh-4rem)] md:flex-col")}>
       <header className="mb-4 flex items-center justify-between gap-3 md:mb-6">
         <h1 className="text-[28px] font-semibold tracking-tight md:text-3xl">Emaily</h1>
         <div className="flex items-center gap-1">{actions}</div>

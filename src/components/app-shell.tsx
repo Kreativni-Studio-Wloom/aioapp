@@ -116,7 +116,7 @@ export function AppShell({ children, userLabel }: { children: React.ReactNode; u
         </div>
       </header>
 
-      <main data-private={privateRoute || undefined} className={cn("mx-auto w-full flex-1", pathname.startsWith("/email") ? "max-w-[1400px]" : "max-w-5xl", " px-4 pt-4 md:px-10 md:pt-10 md:pb-16", hideMobileNav ? "pb-safe" : "pb-nav")}>{children}</main>
+      <main data-private={privateRoute || undefined} className={cn("mx-auto w-full flex-1", pathname.startsWith("/email") ? "max-w-[1400px] md:pb-6" : "max-w-5xl md:pb-16", " px-4 pt-4 md:px-10 md:pt-10", hideMobileNav ? "pb-safe" : "pb-nav")}>{children}</main>
 
       {/* Mobile floating Liquid Glass tab bar */}
       {!hideMobileNav && <TabBar pathname={pathname} items={NAV.filter((n) => n.mobile)} />}
