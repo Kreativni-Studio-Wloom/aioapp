@@ -44,7 +44,7 @@ const LIFT = { type: "spring", stiffness: 600, damping: 30 } as const;
  * The lens is positioned with a transform driven by a spring (no layout animations): the bar is fixed,
  * so page scroll / route loading can never make it jump.
  */
-export function TabBar({ pathname, items }: { pathname: string; items: Item[] }) {
+export function TabBar({ pathname, items, searchButton = true }: { pathname: string; items: Item[]; searchButton?: boolean }) {
   const router = useRouter();
   const barRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; idx: number; moved: boolean; left: number; width: number } | null>(null);
@@ -115,7 +115,7 @@ export function TabBar({ pathname, items }: { pathname: string; items: Item[] })
     <div className="tabbar fixed inset-x-0 z-40 flex items-center justify-center gap-2.5 px-4 md:hidden">
       <nav
         aria-label="Hlavní navigace"
-        className="glass relative h-[62px] w-full max-w-[22rem] rounded-full p-1"
+        className={cn("glass relative h-[62px] w-full rounded-full p-1", searchButton ? "max-w-[22rem]" : "max-w-[27rem]")}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
           const r = barRef.current!.getBoundingClientRect();
@@ -204,19 +204,21 @@ export function TabBar({ pathname, items }: { pathname: string; items: Item[] })
         </div>
       </nav>
 
-      <motion.button
-        type="button"
-        aria-label="Hledat"
-        whileTap={{ scale: 1.1 }}
-        transition={LIFT}
-        onClick={() => {
-          haptic();
-          window.dispatchEvent(new Event(OPEN_PALETTE_EVENT));
-        }}
-        className="glass grid h-[62px] w-[62px] shrink-0 place-items-center rounded-full text-fg"
-      >
-        <Search className="h-[23px] w-[23px]" strokeWidth={1.9} />
-      </motion.button>
+      {searchButton && (
+        <motion.button
+          type="button"
+          aria-label="Hledat"
+          whileTap={{ scale: 1.1 }}
+          transition={LIFT}
+          onClick={() => {
+            haptic();
+            window.dispatchEvent(new Event(OPEN_PALETTE_EVENT));
+          }}
+          className="glass grid h-[62px] w-[62px] shrink-0 place-items-center rounded-full text-fg"
+        >
+          <Search className="h-[23px] w-[23px]" strokeWidth={1.9} />
+        </motion.button>
+      )}
     </div>
   );
 }

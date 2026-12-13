@@ -2,11 +2,32 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSyncExternalStore } from "react";
 import { motion } from "motion/react";
 import { Home, Dumbbell, Apple, Wallet, LineChart, Sparkles, Settings, Target, Search, Eye, EyeOff, Mail, type LucideIcon } from "lucide-react";
 import { cn, isPrivateRoute } from "@/lib/utils";
 import { CommandPalette, OPEN_PALETTE_EVENT, setPrivacy, usePrivacy } from "@/components/command-palette";
 import { TabBar } from "@/components/tab-bar";
+import { NAV_COOKIE, NAV_ROUTES, serializeNav, type NavConfig } from "@/lib/nav-config";
+
+/* ── mobile nav layout: saved in a cookie (server renders it without a flash), applied live while editing ── */
+const NAV_EVENT = "aio-nav";
+let liveNav: NavConfig | null = null;
+export function setNavConfig(c: NavConfig) {
+  liveNav = c;
+  document.cookie = `${NAV_COOKIE}=${serializeNav(c)}; path=/; max-age=34560000; samesite=lax`;
+  window.dispatchEvent(new Event(NAV_EVENT));
+}
+export function useNavConfig(server: NavConfig): NavConfig {
+  return useSyncExternalStore(
+    (cb) => {
+      window.addEventListener(NAV_EVENT, cb);
+      return () => window.removeEventListener(NAV_EVENT, cb);
+    },
+    () => liveNav ?? server,
+    () => server,
+  );
+}
 
 export const NAV: { href: string; label: string; icon: LucideIcon; mobile: boolean }[] = [
   { href: "/", label: "Domů", icon: Home, mobile: true },
@@ -23,13 +44,6 @@ export const NAV: { href: string; label: string; icon: LucideIcon; mobile: boole
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
 }
-
-const TOP_LINKS = [
-  { href: "/email", label: "Emaily", icon: Mail },
-  { href: "/goals", label: "Cíle", icon: Target },
-  { href: "/ai", label: "AI asistent", icon: Sparkles },
-  { href: "/settings", label: "Nastavení", icon: Settings },
-];
 
 const openPalette = () => window.dispatchEvent(new Event(OPEN_PALETTE_EVENT));
 
@@ -50,8 +64,9 @@ function PrivacyButton({ className }: { className?: string }) {
   );
 }
 
-export function AppShell({ children, userLabel }: { children: React.ReactNode; userLabel: string }) {
+export function AppShell({ children, userLabel, nav: serverNav }: { children: React.ReactNode; userLabel: string; nav: NavConfig }) {
   const pathname = usePathname();
+  const nav = useNavConfig(serverNav);
   const hideMobileNav = /^\/workout\/session\//.test(pathname);
   const privateRoute = isPrivateRoute(pathname);
 
@@ -105,21 +120,33 @@ export function AppShell({ children, userLabel }: { children: React.ReactNode; u
           <Link href="/" className="text-[17px] font-semibold tracking-tight">
             AIO
           </Link>
-          <div className="glass flex h-11 items-center rounded-full px-1">
-            <PrivacyButton className="glass-icon-btn text-fg" />
-            {TOP_LINKS.map((l) => (
-              <Link key={l.href} href={l.href} aria-label={l.label} aria-current={isActive(pathname, l.href) ? "page" : undefined} className={cn("glass-icon-btn", isActive(pathname, l.href) ? "text-fg" : "text-fg-soft")}>
-                <l.icon className="h-5 w-5" strokeWidth={isActive(pathname, l.href) ? 2.25 : 1.75} />
-              </Link>
-            ))}
-          </div>
+          {nav.top.length > 0 && (
+            <div className="glass flex h-11 items-center rounded-full px-1">
+              {nav.top.map((id) => {
+                if (id === "privacy") return <PrivacyButton key={id} className="glass-icon-btn text-fg" />;
+                if (id === "search")
+                  return (
+                    <button key={id} type="button" onClick={openPalette} aria-label="Hledat" className="glass-icon-btn text-fg">
+                      <Search className="h-5 w-5" strokeWidth={1.75} />
+                    </button>
+                  );
+                const l = NAV_ROUTES[id];
+                const active = isActive(pathname, l.href);
+                return (
+                  <Link key={id} href={l.href} aria-label={l.label} aria-current={active ? "page" : undefined} className={cn("glass-icon-btn", active ? "text-fg" : "text-fg-soft")}>
+                    <l.icon className="h-5 w-5" strokeWidth={active ? 2.25 : 1.75} />
+                  </Link>
+                );
+              })}
+            </div>
+          )}
         </div>
       </header>
 
       <main data-private={privateRoute || undefined} className={cn("mx-auto w-full flex-1", pathname.startsWith("/email") ? "max-w-[1400px] md:pb-6" : "max-w-5xl md:pb-16", " px-4 pt-4 md:px-10 md:pt-10", hideMobileNav ? "pb-safe" : "pb-nav")}>{children}</main>
 
       {/* Mobile floating Liquid Glass tab bar */}
-      {!hideMobileNav && <TabBar pathname={pathname} items={NAV.filter((n) => n.mobile)} />}
+      {!hideMobileNav && <TabBar pathname={pathname} items={nav.bottom.map((id) => NAV_ROUTES[id])} searchButton={nav.searchButton} />}
       <CommandPalette />
     </div>
   );

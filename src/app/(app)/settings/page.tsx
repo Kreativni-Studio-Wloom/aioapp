@@ -10,6 +10,8 @@ import { AccountForm, PasswordForm, ThemeSwitch, AiProviderSwitch, ApiKeys, Push
 import { LegalLinks } from "@/components/legal-links";
 import { PasskeyManager } from "@/components/passkeys";
 import { supabasePublic } from "@/lib/supabase";
+import { NAV_COOKIE, parseNavCookie } from "@/lib/nav-config";
+import { NavEditor } from "./nav-editor";
 
 export const metadata = { title: "Nastavení" };
 
@@ -24,7 +26,9 @@ export default async function SettingsPage() {
   const providers = availableProviders();
   const provider = await currentProvider();
   const supabase = supabasePublic();
-  const theme = (await cookies()).get("theme")?.value === "light" ? "light" : "dark";
+  const jar = await cookies();
+  const theme = jar.get("theme")?.value === "light" ? "light" : "dark";
+  const nav = parseNavCookie(jar.get(NAV_COOKIE)?.value);
 
   return (
     <div>
@@ -42,6 +46,11 @@ export default async function SettingsPage() {
           <div className="text-sm text-muted">Černobílý, tmavý nebo světlý</div>
         </div>
         <ThemeSwitch theme={theme} />
+      </Card>
+
+      <SectionTitle>Navigace</SectionTitle>
+      <Card>
+        <NavEditor initial={nav} />
       </Card>
 
       <SectionTitle>Instalace aplikace</SectionTitle>
