@@ -610,3 +610,216 @@ export const emailOutbox = pgTable(
   },
   (tb) => [index("email_outbox_user_idx").on(tb.userId, tb.createdAt)],
 );
+
+/* ──────────────────────────────── Škola (SIS UK) ──────────────────────────────── */
+
+/** The user's SIS connection (one per user). Password, cookies, session id and iCal token are AES-GCM encrypted (lib/crypto). */
+export const sisAccounts = pgTable("sis_accounts", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  login: text("login").notNull(),
+  passwordEnc: text("password_enc"),
+  method: text("method").$type<"auto" | "sis" | "cas">().notNull().default("auto"),
+  cookiesEnc: text("cookies_enc"),
+  sisIdEnc: text("sis_id_enc"),
+  sessionAt: timestamp("session_at", { withTimezone: true }),
+  sessionUsedAt: timestamp("session_used_at", { withTimezone: true }),
+  icalTokenEnc: text("ical_token_enc"),
+  faculty: text("faculty"),
+  studyLabel: text("study_label"),
+  displayName: text("display_name"),
+  status: text("status").$type<"ok" | "bad_password" | "mfa" | "down" | "new">().notNull().default("new"),
+  lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+  lastError: text("last_error"),
+  failCount: integer("fail_count").notNull().default(0),
+  pausedUntil: timestamp("paused_until", { withTimezone: true }),
+  /** notification switches by change kind ({ grade: true, lesson_cancelled: false, … }); missing = on */
+  notify: jsonb("notify").$type<Record<string, boolean>>().notNull().default({}),
+  createdAt: createdAt(),
+});
+
+/** Generic cache of parsed SIS pages. userId null = public page shared by everyone. */
+export const sisCache = pgTable(
+  "sis_cache",
+  {
+    id: id(),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    /** userId, or "public" – keeps one row per key without NULLS NOT DISTINCT (Postgres 14) */
+    scope: text("scope").notNull(),
+    key: text("key").notNull(),
+    data: jsonb("data").notNull(),
+    hash: text("hash").notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+    parserVersion: integer("parser_version").notNull().default(1),
+    warnings: jsonb("warnings").$type<string[]>().notNull().default([]),
+    error: text("error"),
+  },
+  (tb) => [uniqueIndex("sis_cache_scope_key_idx").on(tb.scope, tb.key)],
+);
+
+/** Every occurrence of a lesson from the iCal `rozvrhng` feed. */
+export const sisLessons = pgTable(
+  "sis_lessons",
+  {
+    id: id(),
+    userId: userRef(),
+    uid: text("uid").notNull(),
+    ticket: text("ticket"),
+    courseCode: text("course_code"),
+    title: text("title").notNull(),
+    kind: text("kind"),
+    start: timestamp("start", { withTimezone: true }).notNull(),
+    end: timestamp("end", { withTimezone: true }).notNull(),
+    room: text("room"),
+    address: text("address"),
+    teachers: jsonb("teachers").$type<string[]>().notNull().default([]),
+    note: text("note"),
+    status: text("status").$type<"active" | "cancelled" | "moved">().notNull().default("active"),
+    prevStart: timestamp("prev_start", { withTimezone: true }),
+    prevRoom: text("prev_room"),
+    changedAt: timestamp("changed_at", { withTimezone: true }),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (tb) => [uniqueIndex("sis_lessons_user_uid_idx").on(tb.userId, tb.uid), index("sis_lessons_user_start_idx").on(tb.userId, tb.start)],
+);
+
+/** Exam terms: mine (iCal + `zapsane`) and available (`zapsat`). */
+export const sisExamTerms = pgTable(
+  "sis_exam_terms",
+  {
+    id: id(),
+    userId: userRef(),
+    ztid: text("ztid").notNull(),
+    courseCode: text("course_code"),
+    courseTitle: text("course_title"),
+    type: text("type"),
+    start: timestamp("start", { withTimezone: true }),
+    end: timestamp("end", { withTimezone: true }),
+    room: text("room"),
+    address: text("address"),
+    examiner: text("examiner"),
+    capacity: integer("capacity"),
+    enrolled: integer("enrolled"),
+    deregisterUntil: timestamp("deregister_until", { withTimezone: true }),
+    registerUntil: timestamp("register_until", { withTimezone: true }),
+    registerFrom: timestamp("register_from", { withTimezone: true }),
+    note: text("note"),
+    registered: boolean("registered").notNull().default(false),
+    /** query params SIS needs for the action links (povinn, typ, sem, …) */
+    actionParams: jsonb("action_params").$type<Record<string, string>>().notNull().default({}),
+    source: text("source").$type<"ical" | "list">().notNull().default("list"),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (tb) => [uniqueIndex("sis_exam_terms_user_ztid_idx").on(tb.userId, tb.ztid), index("sis_exam_terms_user_start_idx").on(tb.userId, tb.start)],
+);
+
+export const sisResults = pgTable(
+  "sis_results",
+  {
+    id: id(),
+    userId: userRef(),
+    year: text("year"),
+    semester: text("semester"),
+    courseCode: text("course_code").notNull(),
+    title: text("title").notNull(),
+    examType: text("exam_type"),
+    attempt: integer("attempt"),
+    grade: text("grade"),
+    date: date("date"),
+    examiner: text("examiner"),
+    credits: integer("credits"),
+    obligation: text("obligation"),
+    passed: boolean("passed").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (tb) => [uniqueIndex("sis_results_key_idx").on(tb.userId, tb.courseCode, tb.examType, tb.attempt, tb.year)],
+);
+
+export const sisCourses = pgTable(
+  "sis_courses",
+  {
+    id: id(),
+    userId: userRef(),
+    year: text("year"),
+    semester: text("semester"),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    credits: integer("credits"),
+    hours: text("hours"),
+    completion: text("completion"),
+    obligation: text("obligation"),
+    tickets: jsonb("tickets").$type<string[]>().notNull().default([]),
+    enrolled: boolean("enrolled").notNull().default(false),
+    inPlan: boolean("in_plan").notNull().default(false),
+    planGroup: text("plan_group"),
+    recommendedYear: text("recommended_year"),
+    fulfilled: boolean("fulfilled").notNull().default(false),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (tb) => [uniqueIndex("sis_courses_user_code_idx").on(tb.userId, tb.code, tb.year)],
+);
+
+/** Public course details (shared by everyone). */
+export const sisCourseCatalog = pgTable("sis_course_catalog", {
+  code: text("code").primaryKey(),
+  year: text("year"),
+  data: jsonb("data").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Change feed: notifications and "Co je nového". */
+export const sisChanges = pgTable(
+  "sis_changes",
+  {
+    id: id(),
+    userId: userRef(),
+    kind: text("kind").notNull(),
+    refKey: text("ref_key").notNull(),
+    title: text("title").notNull(),
+    body: text("body"),
+    url: text("url"),
+    payload: jsonb("payload").notNull().default({}),
+    createdAt: createdAt(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    pushedAt: timestamp("pushed_at", { withTimezone: true }),
+  },
+  (tb) => [uniqueIndex("sis_changes_user_ref_idx").on(tb.userId, tb.kind, tb.refKey), index("sis_changes_user_created_idx").on(tb.userId, tb.createdAt)],
+);
+
+export const sisWatches = pgTable(
+  "sis_watches",
+  {
+    id: id(),
+    userId: userRef(),
+    kind: text("kind").$type<"seat" | "new_term" | "capacity">().notNull(),
+    target: text("target").notNull(),
+    label: text("label"),
+    autoAction: text("auto_action").$type<"none" | "register">().notNull().default("none"),
+    active: boolean("active").notNull().default(true),
+    lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+    lastState: jsonb("last_state"),
+    createdAt: createdAt(),
+  },
+  (tb) => [uniqueIndex("sis_watches_user_target_idx").on(tb.userId, tb.kind, tb.target)],
+);
+
+/** Audit of every write into SIS (prepare → confirm → execute). */
+export const sisActions = pgTable(
+  "sis_actions",
+  {
+    id: id(),
+    userId: userRef(),
+    action: text("action").notNull(),
+    params: jsonb("params").$type<Record<string, string>>().notNull(),
+    preview: jsonb("preview").notNull(),
+    status: text("status").$type<"prepared" | "running" | "done" | "failed" | "expired">().notNull().default("prepared"),
+    resultText: text("result_text"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+  },
+  (tb) => [index("sis_actions_user_idx").on(tb.userId, tb.createdAt)],
+);

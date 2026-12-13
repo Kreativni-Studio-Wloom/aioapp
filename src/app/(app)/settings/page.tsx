@@ -12,6 +12,7 @@ import { PasskeyManager } from "@/components/passkeys";
 import { supabasePublic } from "@/lib/supabase";
 import { NAV_COOKIE, parseNavCookie } from "@/lib/nav-config";
 import { NavEditor } from "./nav-editor";
+import { SchoolSettings } from "./school";
 
 export const metadata = { title: "Nastavení" };
 
@@ -62,6 +63,13 @@ export default async function SettingsPage() {
       <Card>
         <PushToggle vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""} />
       </Card>
+
+      <div id="skola" className="scroll-mt-4">
+        <SectionTitle>Škola</SectionTitle>
+        <Card>
+          <SchoolSettings userId={user.id} />
+        </Card>
+      </div>
 
       <SectionTitle>Profil výživy</SectionTitle>
       <Card className="flex items-center justify-between gap-3">

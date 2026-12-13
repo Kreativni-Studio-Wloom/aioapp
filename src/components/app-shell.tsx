@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSyncExternalStore } from "react";
 import { motion } from "motion/react";
-import { Home, Dumbbell, Apple, Wallet, LineChart, Sparkles, Settings, Target, Search, Eye, EyeOff, Mail, type LucideIcon } from "lucide-react";
+import { Home, Dumbbell, Apple, Wallet, LineChart, Sparkles, Settings, Target, Search, Eye, EyeOff, Mail, GraduationCap, type LucideIcon } from "lucide-react";
 import { cn, isPrivateRoute } from "@/lib/utils";
 import { CommandPalette, OPEN_PALETTE_EVENT, setPrivacy, usePrivacy } from "@/components/command-palette";
 import { TabBar } from "@/components/tab-bar";
@@ -36,6 +36,7 @@ export const NAV: { href: string; label: string; icon: LucideIcon; mobile: boole
   { href: "/income", label: "Příjmy", icon: Wallet, mobile: true },
   { href: "/portfolio", label: "Portfolio", icon: LineChart, mobile: true },
   { href: "/email", label: "Emaily", icon: Mail, mobile: false },
+  { href: "/school", label: "Škola", icon: GraduationCap, mobile: false },
   { href: "/goals", label: "Cíle", icon: Target, mobile: false },
   { href: "/ai", label: "AI asistent", icon: Sparkles, mobile: false },
   { href: "/settings", label: "Nastavení", icon: Settings, mobile: false },

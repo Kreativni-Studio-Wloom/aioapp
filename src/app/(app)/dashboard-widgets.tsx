@@ -3,7 +3,7 @@
  * server and the editor renders the very same cards as a live preview.
  */
 import type { ReactNode } from "react";
-import { Dumbbell, Apple, Wallet, LineChart, Sparkles, AlertTriangle, ArrowUpRight, Target, Droplet, Scale, Landmark } from "lucide-react";
+import { Dumbbell, Apple, Wallet, LineChart, Sparkles, AlertTriangle, ArrowUpRight, Target, Droplet, Scale, Landmark, GraduationCap } from "lucide-react";
 import { addDays, dateLabel, isoDate, money, num, relativeDay } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CardLink, Delta, ProgressBar } from "@/components/ui";
@@ -16,6 +16,7 @@ import type { MonthPoint } from "@/lib/income/service";
 import type { PortfolioSummary } from "@/lib/portfolio/summary";
 import type { NetWorthPoint } from "@/lib/portfolio/service";
 import type { GoalDTO } from "@/lib/goals/service";
+import type { SchoolSummary } from "@/lib/sis/summary";
 
 export type DashData = {
   w: WorkoutSummary | null;
@@ -25,6 +26,7 @@ export type DashData = {
   p: PortfolioSummary | null;
   nw: NetWorthPoint[] | null;
   goals: GoalDTO[] | null;
+  school: SchoolSummary | null;
   /** data sets that were requested (null above + not loaded = still to fetch) */
   loaded: DataNeed[];
 };
@@ -40,6 +42,7 @@ export const WIDGET_ICON: Record<WidgetType, Icon> = {
   portfolio: LineChart,
   networth: Landmark,
   goals: Target,
+  school: GraduationCap,
   ai: Sparkles,
 };
 
@@ -669,6 +672,55 @@ function GoalsBody({ goals, o, size }: { goals: GoalDTO[]; o: WidgetOpts; size: 
   );
 }
 
+/* ───────────── School ───────────── */
+
+const prT = (iso: string) => new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+const prD = (iso: string) => new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague", weekday: "short", day: "numeric", month: "numeric" }).format(new Date(iso));
+
+function SchoolBody({ s, small }: { s: SchoolSummary; small: boolean }) {
+  if (!s.connected) return <Empty>Připoj SIS v nastavení.</Empty>;
+  const now = new Date().getTime();
+  const nextToday = !!s.next && isoDate(new Date(s.next.start)) === isoDate();
+  const days = s.exam?.start ? Math.ceil((new Date(s.exam.start).getTime() - now) / 86400_000) : null;
+  const examCaption = s.exam ? `${s.exam.title}${days != null ? ` · ${days <= 0 ? "dnes" : days === 1 ? "zítra" : `za ${days} dní`}` : ""}` : null;
+  if (small)
+    return s.next && nextToday ? (
+      <Tile value={`${prT(s.next.start)}`} caption={s.next.title} />
+    ) : (
+      <Tile value="Dnes už nic" caption={examCaption ?? "žádná další hodina"} />
+    );
+  return (
+    <div className="space-y-3">
+      {s.next && nextToday ? (
+        <div className="min-w-0">
+          <div className="text-xs text-muted">{s.next.current ? "Právě probíhá" : "Další hodina"}</div>
+          <div className="mt-0.5 font-medium">{s.next.title}</div>
+          <div className="num text-sm text-muted">
+            {prT(s.next.start)}–{prT(s.next.end)}
+            {s.next.room ? ` · ${s.next.room}` : ""}
+          </div>
+        </div>
+      ) : (
+        <div className="text-sm text-muted">
+          Dnes už nic{s.next ? ` · další ${prD(s.next.start)} ${prT(s.next.start)}` : ""}
+        </div>
+      )}
+      {s.exam && (
+        <div className="min-w-0 border-t border-line pt-3">
+          <div className="text-xs text-muted">Nejbližší zkouška</div>
+          <div className="mt-0.5 truncate text-sm font-medium">{s.exam.title}</div>
+          <div className="num text-sm text-muted">
+            {s.exam.start ? `${prD(s.exam.start)} ${prT(s.exam.start)}` : "bez data"}
+            {days != null ? ` · ${days <= 0 ? "dnes" : days === 1 ? "zítra" : `za ${days} dní`}` : ""}
+            {s.exam.room ? ` · ${s.exam.room}` : ""}
+          </div>
+        </div>
+      )}
+      {s.unread > 0 && <div className="num text-xs font-medium text-fg">{s.unread} nepřečtených novinek</div>}
+    </div>
+  );
+}
+
 /* ───────────── Body / card ───────────── */
 
 export function WidgetBody({ w: widget, d }: { w: DashboardWidget; d: DashData }) {
@@ -711,6 +763,8 @@ export function WidgetBody({ w: widget, d }: { w: DashboardWidget; d: DashData }
       });
     case "goals":
       return guard(d.goals, (g) => <GoalsBody goals={g} o={o} size={size} />);
+    case "school":
+      return guard(d.school, (s) => <SchoolBody s={s} small={small} />);
     case "ai": {
       const text = str(o, "text") || "Zeptej se na cokoliv z tvých dat, nebo nech upravit trénink.";
       return small ? <Tile value="Zeptej se" caption={text} /> : <div className="text-sm text-muted">{text}</div>;

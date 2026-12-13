@@ -37,6 +37,7 @@ const FIELD: Record<DataNeed, keyof Omit<DashData, "loaded">> = {
   portfolio: "p",
   netWorthHistory: "nw",
   goals: "goals",
+  school: "school",
 };
 
 function mergeData(base: DashData, extra: DashData | null): DashData {

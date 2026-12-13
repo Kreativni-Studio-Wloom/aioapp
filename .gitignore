@@ -44,3 +44,7 @@ next-env.d.ts
 
 # macOS clippings (may contain secrets)
 *.textClipping
+
+# SIS pages of the logged-in student (personal data) – local only; public pages (pub_*) are committed
+src/lib/sis/__fixtures__/*.html
+!src/lib/sis/__fixtures__/pub_*.html

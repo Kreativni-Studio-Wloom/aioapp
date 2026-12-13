@@ -297,6 +297,13 @@ export const WIDGET_DEFS = {
       { kind: "toggle", id: "showAchieved", label: "I splněné cíle", def: false },
     ],
   },
+  school: {
+    label: "Škola",
+    description: "Další hodina, nejbližší zkouška a novinky ze SISu",
+    href: "/school",
+    defaultSize: "m",
+    options: [],
+  },
   ai: {
     label: "AI asistent",
     description: "Rychlý vstup do chatu",
@@ -440,7 +447,7 @@ export function parseDashboardCookie(value: string | undefined): DashboardConfig
 /* ───────────── Data needs ───────────── */
 
 /** Which data sets the given cards (and quick chips) need – the page only loads those. */
-export type DataNeed = "workout" | "nutrition" | "income" | "incomeMonths" | "portfolio" | "netWorthHistory" | "goals";
+export type DataNeed = "workout" | "nutrition" | "income" | "incomeMonths" | "portfolio" | "netWorthHistory" | "goals" | "school";
 
 const has = (w: DashboardWidget, list: string, item: string) => Array.isArray(w.opts[list]) && (w.opts[list] as string[]).includes(item);
 
@@ -461,6 +468,8 @@ export function widgetNeeds(w: DashboardWidget): DataNeed[] {
       return ["portfolio"];
     case "goals":
       return ["goals"];
+    case "school":
+      return ["school"];
     case "ai":
       return [];
   }

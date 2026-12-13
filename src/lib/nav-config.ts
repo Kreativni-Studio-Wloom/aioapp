@@ -1,4 +1,4 @@
-import { Home, Dumbbell, Apple, Wallet, LineChart, Sparkles, Settings, Target, Mail, Search, Eye, type LucideIcon } from "lucide-react";
+import { Home, Dumbbell, Apple, Wallet, LineChart, Sparkles, Settings, Target, Mail, Search, Eye, GraduationCap, type LucideIcon } from "lucide-react";
 
 /** Pages that can sit in the mobile tab bar or the mobile top bar. */
 export const NAV_ROUTES = {
@@ -9,6 +9,7 @@ export const NAV_ROUTES = {
   portfolio: { href: "/portfolio", label: "Portfolio", icon: LineChart },
   email: { href: "/email", label: "Emaily", icon: Mail },
   goals: { href: "/goals", label: "Cíle", icon: Target },
+  school: { href: "/school", label: "Škola", icon: GraduationCap },
   ai: { href: "/ai", label: "AI asistent", icon: Sparkles },
   settings: { href: "/settings", label: "Nastavení", icon: Settings },
 } satisfies Record<string, { href: string; label: string; icon: LucideIcon }>;

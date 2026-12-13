@@ -23,7 +23,7 @@ async function handle(userId: string, msg: RpcReq) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "aio", title: "AIO – osobní tracker", version: "1.0.0" },
         instructions:
-          "Tools for the user's personal tracker: training (programs, workouts, progress), nutrition (food log, targets), income (businesses, events, transactions), portfolio (assets, net worth) and e-mail (the user's business mailboxes). Amounts are CZK unless stated. Read before writing; dates are YYYY-MM-DD (Europe/Prague). E-mail: read the whole thread first, reply only into the thread (email_prepare_reply picks the sending address and signature itself), show the preview and call email_send_prepared only after the user explicitly confirms.",
+          "Tools for the user's personal tracker: training (programs, workouts, progress), nutrition (food log, targets), income (businesses, events, transactions), portfolio (assets, net worth), e-mail (the user's business mailboxes) and school (Charles University SIS: schedule, exams, results, courses). Amounts are CZK unless stated. Read before writing; dates are YYYY-MM-DD (Europe/Prague). E-mail: read the whole thread first, reply only into the thread (email_prepare_reply picks the sending address and signature itself), show the preview and call email_send_prepared only after the user explicitly confirms. School: exam (de)registration is school_prepare_* → show the preview → school_execute_prepared only after an explicit yes.",
       });
     }
     case "ping":

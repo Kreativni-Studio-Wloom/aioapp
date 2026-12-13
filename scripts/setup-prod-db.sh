@@ -21,6 +21,9 @@ SESSION_URL="${PROD_URL/:6543\//:5432/}"
 echo "→ Vytvářím tabulky…"
 DIRECT_DATABASE_URL="$SESSION_URL" npx drizzle-kit push --force
 
+echo "→ Zapínám RLS (tabulky jen pro appku)…"
+DATABASE_URL="$SESSION_URL" npx tsx scripts/enable-rls.ts
+
 echo "→ Nahrávám knihovnu cviků…"
 DATABASE_URL="$SESSION_URL" npx tsx scripts/seed-exercises.ts
 

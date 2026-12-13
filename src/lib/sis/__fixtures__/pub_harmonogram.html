@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="cs">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="formatter" content="is.cuni.cz" />
+		<meta name="robots" content="noarchive" />
+		<title>Harmonogram</title>
+		<link rel="shortcut icon" href="../img/stev.gif" type="image/gif" />
+		<style type="text/css" media="all">
+			<!-- @import url(../img/jquery-ui.css?000000/0000); -->
+			<!-- @import url(../img/stev.css?000000/0000); -->
+			<!-- @import url(../img/gray.css?000000/0000); -->
+			<!-- @import url(../harmonogram/harmonogram.css); -->
+		</style>
+		<script type="text/javascript" src="../lib/js_jquery.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../lib/js_jquery.placeholder.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../lib/js_jquery.gray.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../lib/js_jquery.ui.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../lib/js_stev.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../lib/js_ajax.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../lib/html2canvas.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../res/stev/matomo.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../harmonogram/qrcode.min.js?ver=000000/0000"></script>
+		<script type="text/javascript" src="../harmonogram/widget.calendar.js?ver=000000/0000"></script>
+
+<script language="javascript" type="text/javascript">
+var dl_pie = false;
+</script>
+
+	</head>
+<body onclick="if(!isChildOfRegDiv(getEventSourceElement(event))) { HideAllRegisteredDivs(); }" class="pie_available" data-logged="0">
+<a name="stev_top"></a>
+
+<script language="javascript" type="text/javascript">
+var dl_lang_id="cs"; var dl_lang = {};dl_lang["stev.js_input_bold"] = "Text, který má být tučný";dl_lang["stev.js_input_italic"] = "Text, který má být kurzívou";dl_lang["stev.js_input_underline"] = "Text, který má být podtržený";dl_lang["stev.js_input_sup"] = "Text, který má být horním indexem";dl_lang["stev.js_input_sub"] = "Text, který má být dolním indexem";dl_lang["stev.js_selected_multiple"] = "Označené položky (klikněte pro odznačení)";dl_lang["stev.js_session_timeout"] = "Sezení je ukončeno. Pro další práci s IS se znovu přihlašte.\nVeškerá neuložená data budou ztracena. Zkopírujte si rozepsaná data.";dl_lang["stev.order_kod_nazev"] = "Změnit třídění na kód - název";dl_lang["stev.order_nazev_kod"] = "Změnit třídění na název - kód";dl_lang["stev.notify.before"] = "před \x3Cmin\x3E min";dl_lang["stev.autocomplete.placeholder"] = "...hledat";dl_lang["stev.autocomplete.more.placeholder"] = "... další";dl_lang["stev.hlaseni_pripravuji"] = "Shromažďuji potřebné informace pro hlášení problému...";dl_lang["stev.page_unlimited.warning"] = "POZOR: Nastavujete neomezené stránkování. To způsobí zobrazení všech možných výsledků, kterých může být MNOHO. Souhlasíte?";dl_lang["stev.pie.napoveda_zobraz"] = "Zobrazit nápovědu";dl_lang["stev.form.html_check"] = "VAROVÁNÍ: Způsob zápisu HTML značek uvedený v tomto políčku může způsobovat špatné zobrazení na stránce.";dl_lang["stev.form.html_check.navrh"] = "Navrhovaná úprava:";dl_lang["stev.form.html_check.problems"] = "Nalezené problémy a opravy (validátor Tidy):";dl_lang["stev.form.html_check.pouzit"] = "Opravit";dl_lang["stev.form.html_check.navrhnout"] = "Návrh opravy";dl_lang["stev.zbyva"] = "zbývá";dl_lang["stev.prebyva"] = "přebývá";dl_lang["stev.dominima"] = "do minima";dl_lang["stev.domaxima"] = "do maxima";dl_lang["stev.dlg_neodpovida_podminkam"] = "Hodnota již nevyhovuje podmínkám definovaným pro tuto položku.";dl_lang["stev.dlg_neplatne"] = "Položka je v číselníku označena jako neplatná.";dl_lang["stev.dlg_expirovane"] = "Položka je v číselníku již expirovaná.";dl_lang["stev.dlg_nezavedene"] = "Položka není v číselníku zatím zavedena.";dl_lang["stev.leave_form"] = "Vypadá to, že máte rozeditovaný formulář. Opuštěním stránky bez uložení přijdete o data. Opravdu odejít?";dl_lang["stev.filtr.podcarou.odstranit"] = "odstranit";dl_lang["stev.filtr.podcarou.odstranitradek"] = "odstranit řádek";
+</script>
+
+
+<script language="javascript" type="text/javascript">
+var dl_root = ".."; var dl_pie_switch = false; var dl_id="";var dl_tid=""; var dl_lang_id="cs";
+            var dl_config = {
+               stev : {
+                  resource_location: "",
+                  report_problem: false,
+                  pie: {
+                        form_select: false
+                     }
+               }
+            };
+            var dl_module_id = "harmonogram";
+            var dl_page_info = {
+               url:      "/studium/harmon" + "ogram/index.php?do=filtr",
+               module:   dl_module_id,
+               postdata: "YTowOnt9",
+               getdata : "YToxOntzOjI6ImRvIjtzOjU6ImZpbHRyIjt9"
+            };
+            
+</script>
+
+<div id="hint" style="position:absolute; z-index:100; min-width:350px; margin-top: 20px; margin-left: 10px; visibility: hidden; display: none; border: 1px solid #FCAF3F;"><div id="hintlbl" style="padding: 4px 2px 4px 2px; background: #FEF7C1; color:#000000;"></div></div>
+
+<div id="stev_header_bkg"><div id="stev_header"><span id="stev_module_ico"><a href="../harmonogram/index.php" ><img src="../img/harmonogram.gif" width="32" height="32" alt="Harmonogram" title="Harmonogram"></a></span><span id="stev_nazev" class="stev_empty_subtitle"><span id="stev_nazev_modulu_sverzi"><span style="" id="stev_nazev_modulu">Harmonogram</span><span id="verze_modulu">(verze: 21)</span></span><span id="sis_plus_icons"></span><br /><span id="stev_podtitul_modulu">&nbsp;</span></span></span><span id="stev_logo"></span><span id="stev_role_icons" class="anonym"><span id="stev_icons"><a class="stev_ico stev_home" href="../index.php" title="zpět na úvodní stránku" id="stev_home" >&nbsp;</a><a class="stev_ico stev_login stev_ico_with_text" href="../index.php?sso?ret=harmonogram/index.php" title="přihlásit se" id="stev_login" >přihlásit se</a><a class="stev_ico stev_login_select stev_ico_with_text" href="../login.php?ret=harmonogram/index.php" title="vybrat způsob přihlášení..." id="stev_login_select" >jiné přihlášení</a><a class="stev_ico stev_lang_en" href="/studium/eng/harmonogram/index.php?do=filtr" title="switch to english" id="stev_lang_en" >&nbsp;</a><a class="stev_ico stev_help" href="../help2.php?modul=harmonogram&amp;tema=harm100&amp;help=1253" title="nápověda" id="stev_help" target="sis_help">&nbsp;</a></span></span></div></div>
+<div id="loading" style="z-index: 1000; left: 0; top: 100; width: 95%; position: absolute; visibility: hidden; cursor: wait;" onclick="ShowHide('loading',0); event.cancelBubble = true;">
+               <center>
+                  <div class="head1" style="width: 300px; color: #FFB675; font-weight: bold; padding: 3px 0px 3px 0px;">Studijní Informační Systém</div>
+                  <div style="width: 300px; background-color: #F5F5F5; border: 1px dotted #CACACA; border-top: 0px; padding-top: 10px; padding-bottom: 10px;">Stránka se načítá...<br>Aplikace<b> Harmonogram</b></div>
+               </center>
+               </div>
+
+<script language="javascript" type="text/javascript">
+addRegDiv('loading');
+</script>
+
+
+<script language="javascript" type="text/javascript">
+ShowHide('loading',1);
+</script>
+
+
+<table cellspacing="0" cellpadding="0" width="100%" border="0"><tr><td>
+
+<table cellspacing="0" cellpadding="0" border="0" width="100%" style="margin-top: 1px;" class="menu"><tr class="menu1"><td class="session" align="center" valign="middle" width="40" nowrap><span id="session" title="zbývající čas do konce sezení">--:--</span></td><td class="ico"><a class="home" href="../index.php" title="zpět na úvodní stránku"></a></td><td class="ico"><a href="#" class="modul" id="stev_modul" onclick="ShowHide('stev_modul_list', 3); this.blur(); event.cancelBubble = true; return false;" title="změna modulu"></a><div id="stev_modul_list" style="font-family: tahoma, arial, helvetica;"><table border="0" cellpadding="2" cellspacing="0" class="tab2" style="margin: 5px 8px 5px 5px;"><tr><td>&nbsp;</td><td nowrap><a href="../prijimacky/index.php?KEY=Az1"  class="link2">Přijímací řízení</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../szz_st/index.php?KEY=Az1"  class="link2">Státní závěrečné zkoušky</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../predmety/index.php?KEY=Az1"  class="link2">Předměty</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../dipl_st/index.php?KEY=Az1"  class="link2">Témata prací (Výběr práce)</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../anketa/index.php?KEY=Az1"  class="link2">Anketa</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../rozvrhng/index.php?KEY=Az1"  class="link2">Rozvrh</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../prihlastaz/index.php?KEY=Az1"  class="link2">Přihlašování stáží</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../komise/index.php?KEY=Az1"  class="link2">Komise</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../szz/index.php?KEY=Az1"  class="link2">Pozvánky na státní zkoušky a obhajoby</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../ckis/index.php?KEY=Az1"  class="link2">Centrální katalog</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../pez/index.php?KEY=Az1"  class="link2">Portál elektronických zdrojů</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../ukaz/index.php?KEY=Az1"  class="link2">Centrální vyhledávač informačních zdrojů UK</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../moodle/index.php?KEY=Az1"  class="link2">Moodle (E-learning)</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../iforum/index.php?KEY=Az1"  class="link2">UK Forum</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../sis_uk_point/index.php?KEY=Az1"  class="link2">UK Point</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../sis_centrum_carolina/index.php?KEY=Az1"  class="link2">Centrum Carolina</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../sis_phd_platform/index.php?KEY=Az1"  class="link2">Platforma doktorského studia</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../sis_klub_alumni/index.php?KEY=Az1"  class="link2">Klub Alumni</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../sis_4EU/index.php?KEY=Az1"  class="link2">Evropská univerzitní aliance 4EU+</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../skolitel/index.php?KEY=Az1"  class="link2">Přehled školitelů</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../promoce/index.php?KEY=Az1"  class="link2">Promoce</a></td></tr><tr><td><span style="font-size: 80%; color: #F00; font-weight: bold;">x</span></td><td nowrap><a href="../harmonogram/index.php?KEY=Az1"  class="link2">Harmonogram</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../ekczv/index.php?KEY=Az1"  class="link2">Evidence programů CŽV</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../nastenka/index.php?KEY=Az1"  class="link2">Nástěnka</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../kdojekdo/index.php?KEY=Az1"  class="link2">Hledání osob</a></td></tr><tr><td>&nbsp;</td><td nowrap><a href="../loginy/index.php?KEY=Az1"  class="link2">Vyhledávání loginů</a></td></tr></table></div>
+
+<script language="javascript" type="text/javascript">
+addRegDiv('stev_modul_list');
+</script>
+
+
+<script language="javascript" type="text/javascript">
+getE("stev_modul_list").style.display = "none";
+</script>
+</td><td class="ico"><a class="print" href="/studium/harmonogram/index.php?do=filtr&amp;stev_print=on" target="_blank" title="verze pro tisk"></a></td><td><div class="menu_empty">&nbsp;</div></td>
+<td nowrap style="border-top: 2px solid #F2A92F; border-left: 1px solid #888888; border-right: 1px solid #888888;"><a href="../harmonogram/index.php?do=filtr"  class="menu_a">Harmonogram</a></td><td width="100%"><div class="menu_empty" style="border-right: 1px solid #9EB69B;">&nbsp;</div></td></tr><tr><td colspan="5"><div class="shadow">&nbsp;</div></td><td style="border: 0px;"><div class="shadow_a">&nbsp;</div></td><td><div class="shadow">&nbsp;</div></td></tr></table>
+
+
+<div id="content">
+<noscript><table cellspacing="0" cellpadding="1" border="0" width="100%" class="warning"><tr><td align="center" valign="middle" class="warning_ico"><img src="../img/div_warning.gif" ></td><td class="warning_text"><ul class="warning_text"><li>Váš prohlížeč nepodporuje JavaScript nebo je jeho podpora vypnutá. Některé funkce nemusejí být dostupné.</li></ul></td></tr></table></noscript><form method="GET" id="nast_fak"><input type="hidden" name="do" value="filtr">
+<div id="filtr_div_1190853866b1edb7579083" class="filtr_div">
+                     <div style="background-color: #EEEEEE; color: #666666; padding: 1px 0px 1px 5px; font-weight: bold; border-bottom: 1px solid #BBBBBB;">
+                        <a class="filtr_on" href="#" id="filtr_href_1190853866b1edb7579083" onclick="switch_filtr('1190853866b1edb7579083'); return false;" title="zobraz/skryj filtr">Filtr:</a>
+                     </div>
+                     <div id="1190853866b1edb7579083">
+<input type="hidden" name="moje" value="0"><table cellpadding="2" cellspacing="0" class="tab1">
+         <tr>
+            <th><label for="fak">Fakulta:</label></th><td><span class="form_select form_obj param_empty_option param_empty_option_text param_dialog_kod param_dialog_nazev_kod param_autolink param_autocomplete" data-object="fak" data-title="Fakulta" data-param_empty_option_text="'---'" data-param_prepinace="[]"><select name="fak" id="fak" class="inp1"   onchange="dl_allow_leave = 1; nast_fak.submit();"  ><option class="opt1" value="">---</option><option value="11610"  >Ústav dějin Univerzity Karlovy a archiv Univerzity Karlovy</option><option value="11620"  >Centrum pro teoretická studia</option><option value="11690"  >Centrum pro otázky životního prostředí</option><option value="11710"  >Centrum pro přenos poznatků a technologií</option><option value="11000" selected >UNIVERZITA KARLOVA</option><option value="11260"  >Katolická teologická fakulta</option><option value="11270"  >Evangelická teologická fakulta</option><option value="11280"  >Husitská teologická fakulta</option><option value="11220"  >Právnická fakulta</option><option value="11110"  >1. lékařská fakulta</option><option value="11130"  >2. lékařská fakulta</option><option value="11120"  >3. lékařská fakulta</option><option value="11140"  >Lékařská fakulta v Plzni</option><option value="11150"  >Lékařská fakulta v Hradci Králové</option><option value="11160"  >Farmaceutická fakulta v Hradci Králové</option><option value="11210"  >Filozofická fakulta</option><option value="11310"  >Přírodovědecká fakulta</option><option value="11320"  >Matematicko-fyzikální fakulta</option><option value="11410"  >Pedagogická fakulta</option><option value="11230"  >Fakulta sociálních věd</option><option value="11510"  >Fakulta tělesné výchovy a sportu</option><option value="11240"  >Fakulta humanitních studií</option><option value="11670"  >Ústav jazykové a odborné přípravy</option><option value="11680"  >Ústřední knihovna</option><option value="11640"  >Centrum pro ekonomický výzkum a doktorské studium - Ekonomický ústav</option><option value="11901"  >Rektorát Univerzity Karlovy</option></select></span><span style="text-decoration: underline;" onmouseover="ShowHint('hint', this.id, 0, 'Po změně hodnoty políčka se znovu načtou hodnoty závislých objektů.');" onmouseout="HideHint('hint');"><img src="../img/ico_n_arrow_refresh_small_grey.png" style="cursor:help"></span></td>
+         </tr>
+         <tr>
+            <th><label for="skr">Akademický rok:</label></th><td><span class="form_select form_obj param_empty_option param_empty_option_text param_dialog_kod param_dialog_nazev_kod param_autolink param_autocomplete" data-object="skr" data-title="Akademický rok" data-param_empty_option_text="'---'" data-param_prepinace="[]"><select name="skr" id="skr" class="inp1"   onchange="dl_allow_leave = 1; nast_fak.submit();"  ><option class="opt1" value="">---</option><option value="2006"  >2006/2007</option><option value="2007"  >2007/2008</option><option value="2008"  >2008/2009</option><option value="2009"  >2009/2010</option><option value="2010"  >2010/2011</option><option value="2011"  >2011/2012</option><option value="2012"  >2012/2013</option><option value="2013"  >2013/2014</option><option value="2014"  >2014/2015</option><option value="2015"  >2015/2016</option><option value="2016"  >2016/2017</option><option value="2017"  >2017/2018</option><option value="2018"  >2018/2019</option><option value="2019"  >2019/2020</option><option value="2020"  >2020/2021</option><option value="2021"  >2021/2022</option><option value="2022"  >2022/2023</option><option value="2023"  >2023/2024</option><option value="2024"  >2024/2025</option><option value="2025"  >2025/2026</option><option value="2026" selected >2026/2027 x</option><option value="2027"  >2027/2028</option><option value="2028"  >2028/2029</option></select></span><span style="text-decoration: underline;" onmouseover="ShowHint('hint', this.id, 0, 'Po změně hodnoty políčka se znovu načtou hodnoty závislých objektů.');" onmouseout="HideHint('hint');"><img src="../img/ico_n_arrow_refresh_small_grey.png" style="cursor:help"></span></td>
+         </tr>
+         <tr>
+            <th><label for="hartyp">Typ události:</label></th><td><span class="form_select form_obj param_empty_option param_empty_option_text param_dialog_kod param_dialog_nazev_kod param_autolink param_autocomplete" data-object="hartyp" data-title="Typ události" data-param_empty_option_text="'---'" data-param_prepinace="[]"><select name="hartyp" id="hartyp" class="inp1"   onchange="dl_allow_leave = 1; nast_fak.submit();"  ><option class="opt1" value="">---</option><option value="VYUKANEPR"  >Akademický rok - nepravidelná výuka</option><option value="VYUKANE"  >Akademický rok - odpadá výuka</option><option value="AKADSEM"  >Akademický rok - semestr</option><option value="VYUKA"  >Akademický rok - výuka</option><option value="WPRIJRIZ"  >Elektronická přihláška - akademický rok</option><option value="WGRUPIK"  >Grupík/Grupíček</option><option value="ITEXT"  >Informační text</option><option value="MAKRO"  >Makro - 1 den jako odkaz</option><option value="WPHDISPGP"  >PHD ISP - editace plánu - garant programu</option><option value="WPHDISPOR"  >PHD ISP - editace plánu - oborová rada</option><option value="WPHDISPST"  >PHD ISP - editace plánu - student</option><option value="WPHDISPUC"  >PHD ISP - editace plánu - školitel</option><option value="WPHDISPMGP"  >PHD ISP - mimořádné roční hodnocení - garant prog.</option><option value="WPHDISPMOR"  >PHD ISP - mimořádné roční hodnocení - oborová rada</option><option value="WPHDISPMST"  >PHD ISP - mimořádné roční hodnocení - student</option><option value="WPHDISPMUC"  >PHD ISP - mimořádné roční hodnocení - školitel</option><option value="WPHDISPRGP"  >PHD ISP - roční hodnocení - garant programu</option><option value="WPHDISPROR"  >PHD ISP - roční hodnocení - oborová rada</option><option value="WPHDISPRST"  >PHD ISP - roční hodnocení - student</option><option value="WPHDISPRUC"  >PHD ISP - roční hodnocení - školitel</option><option value="WPREDMED"  >Předměty OnLine - editace</option><option value="WPREDM"  >Předměty OnLine - zobrazení</option><option value="WROZVST"  >Přihlašování k rozvrhu - povoleno</option><option value="WROZVSTR"  >Přihlašování k rozvrhu - prohlížení</option><option value="POPLATKY"  >Rok použitý pro generování poplatků</option><option value="WROKL"  >Rozvrh - necentrální rozvrhování</option><option value="WROZPOZU"  >Rozvrh - požadavky učitelů</option><option value="WROZVRH"  >Rozvrh - prezentace</option><option value="WSZZUC"  >Státní zkoušky - editace protokolů</option><option value="TZAPIS"  >Student - zápisy</option><option value="WANKETA"  >Studentská anketa - sběr dat</option><option value="WDIPLST"  >Studentské práce - přihlašování</option><option value="WDIPLUC"  >Studentské práce - vypisování</option><option value="WCMLGAR"  >Studijní publikace - garanti editují</option><option value="WCML"  >Studijní publikace - příprava</option><option value="WTERMST"  >Termíny zkoušek - přihlašování povoleno</option><option value="WTERMUC"  >Termíny zkoušek - vypisování povoleno</option><option value="WUKOM"  >Uchazečská komise - zkoušení</option><option value="WZKOUSUC"  >Výsledky zkoušek - vyplňování povoleno</option><option value="WZAPISK"  >Zápis - kontrola před podáním žádosti o zápis</option><option value="WZAPISZ"  >Zápis - žádost o zápis do dalšího úseku studia</option><option value="WPREDMST"  >Zápis volitelných předmětů - povolen</option><option value="WPREDMSTR"  >Zápis volitelných předmětů - prohlížení</option><option value="WPREDMSTPR"  >Zápis volitelných předmětů - přednostní zápis</option><option value="WPREDMUC"  >Zápis volitelných předmětů - učitelé</option><option value="WZKOBDOBI"  >Zkouškové období</option><option value="WROZSTPRED"  >Zpřístupnění předběžného rozvrhu studentům</option></select></span><span style="text-decoration: underline;" onmouseover="ShowHint('hint', this.id, 0, 'Po změně hodnoty políčka se znovu načtou hodnoty závislých objektů.');" onmouseout="HideHint('hint');"><img src="../img/ico_n_arrow_refresh_small_grey.png" style="cursor:help"></span></td>
+         </tr>
+         <tr>
+            <th><label for="platnaod">Platí od:</label></th><td><span class="form_date form_datetime form_obj param_empty_option param_empty_option_text param_dialog_kod param_dialog_nazev_kod param_autolink param_autocomplete" data-object="platnaod" data-title="Platí od" data-param_empty_option_text="'---'" data-param_prepinace="[]"><input type="text" name="platnaod" id="platnaod" value="" size="10" class="inp1" maxlength="10"  onblur="dopln_datum('platnaod');"      ><a href="#" onclick="wo('../lib/dialog_kalendar.php?id=&tid=&dlg_typ=date&dlg_kod=platnaod','','width=240,height=210,scrollbars=yes,toolbar=no,status=no,resizable=yes','platnaod'); return false;"><img src="../img/ico_date.png"  alt="datum" title="datum"></a>&nbsp;<span style="color: #666; font-size: 10px; font-family: Courier New;">[dd.mm.rrrr]</span></span></td>
+         </tr>
+         <tr>
+            <th><label for="platnado">Platí do:</label></th><td><span class="form_date form_datetime form_obj param_empty_option param_empty_option_text param_dialog_kod param_dialog_nazev_kod param_autolink param_autocomplete" data-object="platnado" data-title="Platí do" data-param_empty_option_text="'---'" data-param_prepinace="[]"><input type="text" name="platnado" id="platnado" value="" size="10" class="inp1" maxlength="10"  onblur="dopln_datum('platnado');"      ><a href="#" onclick="wo('../lib/dialog_kalendar.php?id=&tid=&dlg_typ=date&dlg_kod=platnado','','width=240,height=210,scrollbars=yes,toolbar=no,status=no,resizable=yes','platnado'); return false;"><img src="../img/ico_date.png"  alt="datum" title="datum"></a>&nbsp;<span style="color: #666; font-size: 10px; font-family: Courier New;">[dd.mm.rrrr]</span></span></td>
+         </tr>
+         <tr>
+            <th><label for="moje">Moje události:</label></th><td><span class="form_checkbox form_obj param_empty_option param_empty_option_text param_dialog_kod param_dialog_nazev_kod param_autolink param_autocomplete" data-object="moje" data-title="Moje události" data-param_empty_option_text="'---'" data-param_prepinace="[]"><input type="hidden" name="moje" value="0"><input type="checkbox" name="moje" id="moje" value="1"  class="inp1"  checked   ></span><img src="../img/div_tip.gif" style="cursor: help; margin-left: 3px;" onmousemove="ShowHint('hint',this.id,0,'Zobrazí události hamonogramu vztahující se k vašemu typu přihlášení');" onmouseout="HideHint('hint');"></td>
+         </tr>
+         <tr>
+            <th></th><td><input type="submit"  value="Zobraz" class="but_find" ></td>
+         </tr>
+         </table>
+
+                     </div>
+                  </div>
+                  <div id="filtr_hr_267720436b1edb75791b8" style="border-top: 1px solid #DADADA; margin-bottom: 5px;"></div>
+</form><table width="100%" cellspacing="0" cellpadding="2" border="0" class="tab1">
+                     <col width="120"><col width="120"><col width="50">
+                     <tbody>
+                        <tr class="head1">
+                           <td><a href="?do=filtr&amp;order=od&amp;sort=desc"><img src="../img/order_down.gif"  alt="seřadit sestupně" title="seřadit sestupně"></a><a href="?do=filtr&amp;order=od"><img src="../img/order_up_a.gif" style="margin-right: 3px;" alt="seřadit vzestupně" title="seřadit vzestupně"></a>Od</td>
+                           <td><a href="?do=filtr&amp;order=do&amp;sort=desc"><img src="../img/order_down.gif"  alt="seřadit sestupně" title="seřadit sestupně"></a><a href="?do=filtr&amp;order=do"><img src="../img/order_up.gif" style="margin-right: 3px;" alt="seřadit vzestupně" title="seřadit vzestupně"></a>Do</td>
+                           <td>Fakulta</td>
+                           <td>Název</td>
+                           <td>Poznámka</td>
+                        </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Říjen</td>
+                                       </tr><tr class="row1" title="23973">
+                                    <td><strong>01.10.2025 00:00</strong></td>
+                                    <td><strong>30.09.2026 23:59</strong></td>
+                                    <td>LFP</td>
+                                    <td>Elektronická přihláška - akademický rok</td>
+                                    <td>Elektronická přihláška na rok 2026/2027
+</td>
+                                 </tr><tr class="row2" title="24284">
+                                    <td><strong>01.10.2025 00:00</strong></td>
+                                    <td><strong>30.09.2026 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Elektronická přihláška - akademický rok</td>
+                                    <td>Elektronická přihláška na rok 2026/2027</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Září</td>
+                                       </tr><tr class="row1" title="25395">
+                                    <td><strong>14.09.2026 00:00</strong></td>
+                                    <td><strong>14.02.2027 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - nepravidelná výuka</td>
+                                    <td>ZS 2026/2027 Nepravidelná výuka - KS</td>
+                                 </tr><tr class="row2" title="25563">
+                                    <td><strong>21.09.2026 00:00</strong></td>
+                                    <td><strong>20.12.2026 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>ZS 2026/2027 - výuka PS</td>
+                                 </tr><tr class="row1" title="25101">
+                                    <td><strong>28.09.2026 00:00</strong></td>
+                                    <td><strong>28.09.2026 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek</td>
+                                 </tr><tr class="row2" title="25567">
+                                    <td><strong>28.09.2026 00:00</strong></td>
+                                    <td><strong>28.09.2026 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Den české státnosti</td>
+                                 </tr><tr class="row1" title="25803">
+                                    <td><strong>28.09.2026 00:00</strong></td>
+                                    <td><strong>28.09.2026 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Den české státnosti (státní svátek)</td>
+                                 </tr><tr class="row2" title="25817">
+                                    <td><strong>28.09.2026 00:00</strong></td>
+                                    <td><strong>28.09.2026 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>státní svátek</td>
+                                 </tr><tr class="row1" title="25955">
+                                    <td><strong>28.09.2026 00:00</strong></td>
+                                    <td><strong>10.01.2027 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>ZS - výuka 2026/27</td>
+                                 </tr><tr class="row2" title="25282">
+                                    <td><strong>29.09.2026 00:00</strong></td>
+                                    <td><strong>08.01.2027 23:59</strong></td>
+                                    <td>MFF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Výuka v zimním semestru </td>
+                                 </tr><tr class="row1" title="25814">
+                                    <td><strong>29.09.2026 00:00</strong></td>
+                                    <td><strong>22.01.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>výuka v zimním semestru 2026/27</td>
+                                 </tr><tr class="row2" title="25937">
+                                    <td><strong>29.09.2026 00:00</strong></td>
+                                    <td><strong>17.01.2027 23:59</strong></td>
+                                    <td>FaF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Akademický rok - výuka ZS</td>
+                                 </tr><tr class="row1" title="25098">
+                                    <td><strong>30.09.2026 00:00</strong></td>
+                                    <td><strong>30.09.2026 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Děkanský den (Imatrikulace)</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Říjen</td>
+                                       </tr><tr class="row1" title="25095">
+                                    <td><strong>01.10.2026 00:00</strong></td>
+                                    <td><strong>08.01.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Výuka v zimním semestru</td>
+                                 </tr><tr class="row2" title="24425">
+                                    <td><strong>05.10.2026 00:00</strong></td>
+                                    <td><strong>08.01.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Výuka ZS 2026/2027</td>
+                                 </tr><tr class="row1" title="24430">
+                                    <td><strong>28.10.2026 00:00</strong></td>
+                                    <td><strong>28.10.2026 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Není výuka - Státní svátek 28.10.2026</td>
+                                 </tr><tr class="row2" title="25097">
+                                    <td><strong>28.10.2026 00:00</strong></td>
+                                    <td><strong>28.10.2026 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek</td>
+                                 </tr><tr class="row1" title="25398">
+                                    <td><strong>28.10.2026 00:00</strong></td>
+                                    <td><strong>28.10.2026 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Den vzniku samostatného státu</td>
+                                 </tr><tr class="row2" title="25804">
+                                    <td><strong>28.10.2026 00:00</strong></td>
+                                    <td><strong>28.10.2026 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Den vzniku samostatného československého státu (státní svátek)</td>
+                                 </tr><tr class="row1" title="25818">
+                                    <td><strong>28.10.2026 00:00</strong></td>
+                                    <td><strong>28.10.2026 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>státní svátek</td>
+                                 </tr><tr class="row2" title="25957">
+                                    <td><strong>28.10.2026 00:00</strong></td>
+                                    <td><strong>28.10.2026 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Listopad</td>
+                                       </tr><tr class="row1" title="26688">
+                                    <td><strong>10.11.2026 00:00</strong></td>
+                                    <td><strong>10.11.2026 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Rektorský den</td>
+                                 </tr><tr class="row2" title="25975">
+                                    <td><strong>16.11.2026 00:00</strong></td>
+                                    <td><strong>16.11.2026 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Děkanský den</td>
+                                 </tr><tr class="row1" title="24428">
+                                    <td><strong>17.11.2026 00:00</strong></td>
+                                    <td><strong>17.11.2026 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Není výuka - Státní svátek 17. 11. 2026</td>
+                                 </tr><tr class="row2" title="25102">
+                                    <td><strong>17.11.2026 00:00</strong></td>
+                                    <td><strong>17.11.2026 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek</td>
+                                 </tr><tr class="row1" title="25397">
+                                    <td><strong>17.11.2026 00:00</strong></td>
+                                    <td><strong>17.11.2026 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Den boje za svobodu a demokracii, Mezinárodní den studenstva</td>
+                                 </tr><tr class="row2" title="25805">
+                                    <td><strong>17.11.2026 00:00</strong></td>
+                                    <td><strong>17.11.2026 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Den boje za svobodu a demokracii (státní svátek)</td>
+                                 </tr><tr class="row1" title="25819">
+                                    <td><strong>17.11.2026 00:00</strong></td>
+                                    <td><strong>17.11.2026 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>státní svátek</td>
+                                 </tr><tr class="row2" title="24429">
+                                    <td><strong>28.11.2026 00:00</strong></td>
+                                    <td><strong>28.11.2026 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Děkanské volno - Sportovní den</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Prosinec</td>
+                                       </tr><tr class="row1" title="24431">
+                                    <td><strong>21.12.2026 00:00</strong></td>
+                                    <td><strong>01.01.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Není výuka - Vánoční prázdniny 21.12. 2026 - 1. 1. 2027</td>
+                                 </tr><tr class="row2" title="25099">
+                                    <td><strong>21.12.2026 00:00</strong></td>
+                                    <td><strong>01.01.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Vánoční prázdniny</td>
+                                 </tr><tr class="row1" title="25545">
+                                    <td><strong>21.12.2026 00:00</strong></td>
+                                    <td><strong>01.01.2027 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Vánoční prázdniny 2026</td>
+                                 </tr><tr class="row2" title="25717">
+                                    <td><strong>21.12.2026 00:00</strong></td>
+                                    <td><strong>01.01.2027 23:59</strong></td>
+                                    <td>2.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Vánoční prázdniny</td>
+                                 </tr><tr class="row1" title="25820">
+                                    <td><strong>21.12.2026 00:00</strong></td>
+                                    <td><strong>03.01.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>vánoční prázdniny</td>
+                                 </tr><tr class="row2" title="25961">
+                                    <td><strong>21.12.2026 00:00</strong></td>
+                                    <td><strong>03.01.2027 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Vánoční prázdniny</td>
+                                 </tr><tr class="row1" title="25806">
+                                    <td><strong>23.12.2026 00:00</strong></td>
+                                    <td><strong>01.01.2027 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Vánoční prázdniny</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Leden</td>
+                                       </tr><tr class="row1" title="25404">
+                                    <td><strong>01.01.2027 00:00</strong></td>
+                                    <td><strong>01.01.2027 23:59</strong></td>
+                                    <td>FSV</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Nový rok</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Únor</td>
+                                       </tr><tr class="row1" title="24426">
+                                    <td><strong>15.02.2027 00:00</strong></td>
+                                    <td><strong>21.05.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Výuka LS 2026/2027</td>
+                                 </tr><tr class="row2" title="25283">
+                                    <td><strong>15.02.2027 00:00</strong></td>
+                                    <td><strong>21.05.2027 23:59</strong></td>
+                                    <td>MFF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Výuka v letním semestru (u předmětů zařazených v doporučeném průběhu Bc. studia do 6. semestru jen do 14. 5. 2027)
+
+</td>
+                                 </tr><tr class="row1" title="25408">
+                                    <td><strong>15.02.2027 00:00</strong></td>
+                                    <td><strong>21.05.2027 23:59</strong></td>
+                                    <td>FSV</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Semestr výuka 15.2.2027- 21.5.2027 včetně týdne pro náhradní výuku</td>
+                                 </tr><tr class="row2" title="25564">
+                                    <td><strong>15.02.2027 00:00</strong></td>
+                                    <td><strong>21.05.2027 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>LS 2026/2027 - výuka PS</td>
+                                 </tr><tr class="row1" title="26371">
+                                    <td><strong>15.02.2027 00:00</strong></td>
+                                    <td><strong>16.05.2027 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>LS  - výuka 2026/27</td>
+                                 </tr><tr class="row2" title="26372">
+                                    <td><strong>15.02.2027 00:00</strong></td>
+                                    <td><strong>21.09.2027 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - nepravidelná výuka</td>
+                                    <td>Nepravidelná výuka - letní semestr - celý</td>
+                                 </tr><tr class="row1" title="25096">
+                                    <td><strong>22.02.2027 00:00</strong></td>
+                                    <td><strong>21.05.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Výuka v letním semestru</td>
+                                 </tr><tr class="row2" title="25815">
+                                    <td><strong>22.02.2027 00:00</strong></td>
+                                    <td><strong>04.06.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>výuka v letním semestru 2026/27</td>
+                                 </tr><tr class="row1" title="25938">
+                                    <td><strong>22.02.2027 00:00</strong></td>
+                                    <td><strong>30.05.2027 23:59</strong></td>
+                                    <td>FaF</td>
+                                    <td>Akademický rok - výuka</td>
+                                    <td>Akademický rok - výuka LS</td>
+                                 </tr><tr class="row2" title="25396">
+                                    <td><strong>25.02.2027 00:00</strong></td>
+                                    <td><strong>02.09.2027 16:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - nepravidelná výuka</td>
+                                    <td>LS 2026/2027 Nepravidelná výuka - KS</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Březen</td>
+                                       </tr><tr class="row1" title="24438">
+                                    <td><strong>22.03.2027 00:00</strong></td>
+                                    <td><strong>25.03.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Není výuka - Jarní čtecí týden</td>
+                                 </tr><tr class="row2" title="25108">
+                                    <td><strong>25.03.2027 00:00</strong></td>
+                                    <td><strong>25.03.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Děkanský den</td>
+                                 </tr><tr class="row1" title="25821">
+                                    <td><strong>25.03.2027 00:00</strong></td>
+                                    <td><strong>25.03.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>děkanský den</td>
+                                 </tr><tr class="row2" title="24437">
+                                    <td><strong>26.03.2027 00:00</strong></td>
+                                    <td><strong>26.03.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Není výuka - Velikonoční pátek 26. 3. 2027</td>
+                                 </tr><tr class="row1" title="25107">
+                                    <td><strong>26.03.2027 00:00</strong></td>
+                                    <td><strong>26.03.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Velký pátek</td>
+                                 </tr><tr class="row2" title="25400">
+                                    <td><strong>26.03.2027 00:00</strong></td>
+                                    <td><strong>26.03.2027 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Velký pátek - státní svátek</td>
+                                 </tr><tr class="row1" title="25410">
+                                    <td><strong>26.03.2027 00:00</strong></td>
+                                    <td><strong>26.03.2027 23:59</strong></td>
+                                    <td>FSV</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Velký pátek </td>
+                                 </tr><tr class="row2" title="25712">
+                                    <td><strong>26.03.2027 00:00</strong></td>
+                                    <td><strong>26.03.2027 23:59</strong></td>
+                                    <td>2.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Velký pátek</td>
+                                 </tr><tr class="row1" title="25808">
+                                    <td><strong>26.03.2027 00:00</strong></td>
+                                    <td><strong>26.03.2027 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Velký pátek (státní svátek)</td>
+                                 </tr><tr class="row2" title="25822">
+                                    <td><strong>26.03.2027 00:00</strong></td>
+                                    <td><strong>26.03.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>státní svátek Velký pátek</td>
+                                 </tr><tr class="row1" title="26685">
+                                    <td><strong>26.03.2027 00:00</strong></td>
+                                    <td><strong>26.03.2027 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Velký pátek</td>
+                                 </tr><tr class="row2" title="23450">
+                                    <td><strong>29.03.2027 00:00</strong></td>
+                                    <td><strong>29.03.2027 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Velikonoční pondělí (státní svátek)</td>
+                                 </tr><tr class="row1" title="24436">
+                                    <td><strong>29.03.2027 00:00</strong></td>
+                                    <td><strong>29.03.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Není výuka - Velikonoční pondělí 29. 3. 2027</td>
+                                 </tr><tr class="row2" title="25103">
+                                    <td><strong>29.03.2027 00:00</strong></td>
+                                    <td><strong>29.03.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Velikonoční pondělí</td>
+                                 </tr><tr class="row1" title="25399">
+                                    <td><strong>29.03.2027 00:00</strong></td>
+                                    <td><strong>29.03.2027 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Velikonoční pondělí - státní svátek</td>
+                                 </tr><tr class="row2" title="25713">
+                                    <td><strong>29.03.2027 00:00</strong></td>
+                                    <td><strong>29.03.2027 23:59</strong></td>
+                                    <td>2.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Velikonoční pondělí</td>
+                                 </tr><tr class="row1" title="25823">
+                                    <td><strong>29.03.2027 00:00</strong></td>
+                                    <td><strong>29.03.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>státní svátek Velikonoční pondělí</td>
+                                 </tr><tr class="row2" title="26686">
+                                    <td><strong>29.03.2027 00:00</strong></td>
+                                    <td><strong>29.03.2027 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Velikonoční pondělí</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Duben</td>
+                                       </tr><tr class="row1" title="26684">
+                                    <td><strong>22.04.2027 00:00</strong></td>
+                                    <td><strong>22.04.2027 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Děkanský den</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Květen</td>
+                                       </tr><tr class="row1" title="24435">
+                                    <td><strong>01.05.2027 00:00</strong></td>
+                                    <td><strong>01.05.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Není výuka - Státní svátek 1. 5. 2027</td>
+                                 </tr><tr class="row2" title="25104">
+                                    <td><strong>01.05.2027 00:00</strong></td>
+                                    <td><strong>01.05.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek</td>
+                                 </tr><tr class="row1" title="25565">
+                                    <td><strong>01.05.2027 00:00</strong></td>
+                                    <td><strong>01.05.2027 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Svátek práce</td>
+                                 </tr><tr class="row2" title="25714">
+                                    <td><strong>01.05.2027 00:00</strong></td>
+                                    <td><strong>01.05.2027 23:59</strong></td>
+                                    <td>2.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Svátek práce</td>
+                                 </tr><tr class="row1" title="25809">
+                                    <td><strong>01.05.2027 00:00</strong></td>
+                                    <td><strong>01.05.2027 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Svátek práce (státní svátek)</td>
+                                 </tr><tr class="row2" title="25824">
+                                    <td><strong>01.05.2027 00:00</strong></td>
+                                    <td><strong>01.05.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>státní svátek</td>
+                                 </tr><tr class="row1" title="24433">
+                                    <td><strong>08.05.2027 00:00</strong></td>
+                                    <td><strong>08.05.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Není výuka - Státní svátek 8. 5. 2027</td>
+                                 </tr><tr class="row2" title="25106">
+                                    <td><strong>08.05.2027 00:00</strong></td>
+                                    <td><strong>08.05.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek</td>
+                                 </tr><tr class="row1" title="25566">
+                                    <td><strong>08.05.2027 00:00</strong></td>
+                                    <td><strong>08.05.2027 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Den vítězství</td>
+                                 </tr><tr class="row2" title="25711">
+                                    <td><strong>08.05.2027 00:00</strong></td>
+                                    <td><strong>08.05.2027 23:59</strong></td>
+                                    <td>2.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Den vítězství</td>
+                                 </tr><tr class="row1" title="25810">
+                                    <td><strong>08.05.2027 00:00</strong></td>
+                                    <td><strong>08.05.2027 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Den vítězství (státní svátek)</td>
+                                 </tr><tr class="row2" title="25825">
+                                    <td><strong>08.05.2027 00:00</strong></td>
+                                    <td><strong>08.05.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>státní svátek</td>
+                                 </tr><tr class="row1" title="24434">
+                                    <td><strong>12.05.2027 00:00</strong></td>
+                                    <td><strong>12.05.2027 23:59</strong></td>
+                                    <td>FF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Rektorský den - volno</td>
+                                 </tr><tr class="row2" title="25109">
+                                    <td><strong>12.05.2027 00:00</strong></td>
+                                    <td><strong>12.05.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Rektorský den</td>
+                                 </tr><tr class="row1" title="25411">
+                                    <td><strong>12.05.2027 00:00</strong></td>
+                                    <td><strong>12.05.2027 23:59</strong></td>
+                                    <td>FSV</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Volno - Rektorský den </td>
+                                 </tr><tr class="row2" title="25544">
+                                    <td><strong>12.05.2027 00:00</strong></td>
+                                    <td><strong>12.05.2027 23:59</strong></td>
+                                    <td>FTVS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Rektorský den - zrušená výuka, praxe</td>
+                                 </tr><tr class="row1" title="25718">
+                                    <td><strong>12.05.2027 00:00</strong></td>
+                                    <td><strong>12.05.2027 23:59</strong></td>
+                                    <td>2.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Rektorský den</td>
+                                 </tr><tr class="row2" title="25807">
+                                    <td><strong>12.05.2027 00:00</strong></td>
+                                    <td><strong>12.05.2027 23:59</strong></td>
+                                    <td>LFHK</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Rektorský sportovní den</td>
+                                 </tr><tr class="row1" title="25826">
+                                    <td><strong>12.05.2027 00:00</strong></td>
+                                    <td><strong>12.05.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>rektorský den</td>
+                                 </tr><tr class="row2" title="26683">
+                                    <td><strong>12.05.2027 00:00</strong></td>
+                                    <td><strong>12.05.2027 23:59</strong></td>
+                                    <td>PřF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Rektorský den</td>
+                                 </tr><tr>
+                                             <td colspan="3">&nbsp</td>
+                                             </tr><tr class="head2">
+                                          <td colspan="5">2026/2027 - Červenec</td>
+                                       </tr><tr class="row1" title="25105">
+                                    <td><strong>01.07.2027 00:00</strong></td>
+                                    <td><strong>31.08.2027 23:59</strong></td>
+                                    <td>FHS</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Letní prázdniny</td>
+                                 </tr><tr class="row2" title="25710">
+                                    <td><strong>05.07.2027 00:00</strong></td>
+                                    <td><strong>05.07.2027 23:59</strong></td>
+                                    <td>2.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Den věrozvěstů Cyrila a Matoděje</td>
+                                 </tr><tr class="row1" title="25827">
+                                    <td><strong>05.07.2027 00:00</strong></td>
+                                    <td><strong>06.07.2027 23:59</strong></td>
+                                    <td>1.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>státní svátek</td>
+                                 </tr><tr class="row2" title="25715">
+                                    <td><strong>06.07.2027 00:00</strong></td>
+                                    <td><strong>06.07.2027 23:59</strong></td>
+                                    <td>2.LF</td>
+                                    <td>Akademický rok - odpadá výuka</td>
+                                    <td>Státní svátek - Den upálení Mistra Jana Husa</td>
+                                 </tr></tbody>
+                     </table></div><table border="0" cellspacing="0" cellpadding="0" width="100%" id="foot" style="margin-top: 5px;">
+                     <tr>
+                        <td>&nbsp;</td><td nowrap><a class="top" href="#stev_top" title="na začátek stránky"></a></td><td nowrap><a class="tisk" href="/studium/harmonogram/index.php?do=filtr&amp;stev_print=on" target="_blank" title="verze pro tisk"></a></td><td nowrap><a href="http://is.cuni.cz/studium/info/index.php" target="_blank">Kontakty</a></td><td nowrap><a href="https://is.cuni.cz/studium/info2/index.php" target="_blank">Podpora studentů se speciálními potřebami na UK</a> </td>   <td width="100%">&nbsp;</td>
+                     </tr>
+                     </table><div class="shadow">&nbsp;</div>
+</td></tr></table>
+
+<div id="paticka2"><a href="http://www.cuni.cz"  target="_blank">Univerzita Karlova</a> | <a href="https://is.cuni.cz"  target="_blank">Informační systém UK</a></div>
+
+<script language="javascript" type="text/javascript">
+ShowHide('loading',0);
+</script>
+
+</body></html>

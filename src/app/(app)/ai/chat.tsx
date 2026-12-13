@@ -19,12 +19,14 @@ const MODULES = [
   { value: "nutrition", label: "Výživa" },
   { value: "income", label: "Příjmy" },
   { value: "portfolio", label: "Portfolio" },
+  { value: "school", label: "Škola" },
 ];
 
 const SUGGESTIONS: Record<string, string[]> = {
   general: ["Jak jsem na tom tento týden?", "Shrň mi tento měsíc ve všech oblastech"],
   workout: ["Projdi můj trénink a navrhni úpravy", "Kde stagnuju a co s tím?", "Bolí mě rameno, uprav mi push day"],
   nutrition: ["Co mám dnes ještě sníst, abych dobral bílkoviny?", "Jak se drží můj příjem vs. cíl za poslední týden?"],
+  school: ["Kdy mám zkoušku a odkud se můžu ještě odhlásit?", "Co mám zítra ve škole?"],
   income: ["Který event byl letos nejvýnosnější?", "Jaký je můj průměrný měsíční čistý příjem?"],
   portfolio: ["Popiš mi alokaci portfolia", "Jak se vyvíjí moje čisté jmění?"],
 };

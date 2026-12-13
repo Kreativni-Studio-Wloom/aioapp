@@ -19,11 +19,13 @@ import { getIncomeSummary } from "@/lib/income/summary";
 import { getPortfolioSummary } from "@/lib/portfolio/summary";
 import { exportUserData } from "@/lib/export";
 import * as email from "@/lib/email/service";
+import * as school from "@/lib/sis/service";
+import { executeAction as schoolExecute, prepareExamAction as schoolPrepare, previewText as schoolPreviewText } from "@/lib/sis/actions";
 
 export type ToolDef<S extends z.ZodObject = z.ZodObject> = {
   name: string;
   description: string;
-  module: "general" | "workout" | "nutrition" | "income" | "portfolio" | "email";
+  module: "general" | "workout" | "nutrition" | "income" | "portfolio" | "email" | "school";
   write: boolean;
   schema: S;
   /** Human readable description of a write, shown on the approval card. */
@@ -39,6 +41,121 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
 const mealType = z.enum(["breakfast", "lunch", "dinner", "snack"]);
 
 export const TOOLS: ToolDef[] = [
+
+  /* ── Škola (SIS UK): reads come from the app's synced copy; writes are prepare → confirm → execute ── */
+  tool({
+    name: "school_today",
+    description: "Today's and tomorrow's lessons (current and next one), nearest registered exams, unread school changes. Times are ISO (Europe/Prague when shown).",
+    module: "school",
+    write: false,
+    schema: z.object({}),
+    run: async (u) => {
+      const o = await school.getOverview(u);
+      const l = (x: school.Lesson) => ({ title: x.title, code: x.courseCode, kind: x.kind, start: x.start.toISOString(), end: x.end.toISOString(), room: x.room, status: x.status });
+      return { connected: o.status.connected, current: o.current && l(o.current), next: o.next && l(o.next), today: o.today.map(l), tomorrow: o.tomorrow.map(l), exams: o.exams.map((e) => ({ ztid: e.ztid, course: e.courseTitle, type: e.type, start: e.start, room: e.room, deregisterUntil: e.deregisterUntil })), unreadChanges: o.unread, week: o.week };
+    },
+  }),
+  tool({
+    name: "school_schedule",
+    description: "My lessons between two dates (inclusive from, exclusive to). Cancelled lessons have status cancelled.",
+    module: "school",
+    write: false,
+    schema: z.object({ from: date, to: date }),
+    run: (u, i) => school.scheduleForAi(u, new Date(`${i.from}T00:00:00+01:00`), new Date(`${i.to}T00:00:00+01:00`)),
+  }),
+  tool({
+    name: "school_exams",
+    description: "Exam terms. view=mine: terms I'm registered for; view=available: listed terms for my unfinished courses with capacity (enrolled/capacity), grouped by course. Use ztid for actions.",
+    module: "school",
+    write: false,
+    schema: z.object({ view: z.enum(["mine", "available"]).default("mine") }),
+    run: async (u, i) => {
+      const x = await school.getExams(u);
+      const term = (e: school.ExamRow) => ({ ztid: e.ztid, course: e.courseTitle, code: e.courseCode, type: e.type, start: e.start, room: e.room, examiner: e.examiner, enrolled: e.enrolled, capacity: e.capacity, deregisterUntil: e.deregisterUntil, registerUntil: e.registerUntil, registered: e.registered });
+      return i.view === "mine" ? x.mine.map(term) : { updated: x.updated.available, courses: x.available.map((g) => ({ course: g.courseTitle, code: g.courseCode, terms: g.terms.map(term) })) };
+    },
+  }),
+  tool({
+    name: "school_results",
+    description: "Grades and credits (optionally one academic year like 2026/2027), credit totals and averages (1–3 scale, weighted by credits).",
+    module: "school",
+    write: false,
+    schema: z.object({ year: z.string().optional() }),
+    run: async (u, i) => {
+      const r = await school.getResults(u);
+      return { stats: r.stats, results: r.results.filter((x) => !i.year || x.year === i.year).map((x) => ({ code: x.courseCode, title: x.title, year: x.year, semester: x.semester, examType: x.examType, attempt: x.attempt, grade: x.grade, date: x.date, credits: x.credits, passed: x.passed })) };
+    },
+  }),
+  tool({
+    name: "school_course",
+    description: "Public course detail from the SIS catalog (annotation, syllabus, literature, completion requirements, teachers) plus my lessons, exams and results for it.",
+    module: "school",
+    write: false,
+    schema: z.object({ code: z.string().describe("course code, e.g. JKB007") }),
+    run: async (u, i) => {
+      const v = await school.getCourseView(u, i.code);
+      return { code: v.code, detail: v.detail?.data ?? null, nextLessons: v.lessons.filter((l) => l.start > new Date()).slice(0, 5).map((l) => ({ start: l.start, room: l.room, kind: l.kind })), exams: v.exams.map((e) => ({ ztid: e.ztid, start: e.start, registered: e.registered, enrolled: e.enrolled, capacity: e.capacity })), results: v.results.map((r) => ({ grade: r.grade, examType: r.examType, attempt: r.attempt })) };
+    },
+  }),
+  tool({
+    name: "school_plan_progress",
+    description: "Study plan groups with minimum credits and fulfilment, total credits vs 180.",
+    module: "school",
+    write: false,
+    schema: z.object({}),
+    run: async (u) => {
+      const s = await school.getStudy(u);
+      return { credits: s.credits, goal: s.goal, groups: s.plan.map((g) => ({ name: g.name, minCredits: g.minCredits, earned: g.earned, courses: g.courses.map((c) => ({ code: c.code, title: c.title, credits: c.credits, fulfilled: c.fulfilled })) })) };
+    },
+  }),
+  tool({
+    name: "school_changes",
+    description: "Change feed from SIS (new grades, cancelled/moved lessons, new exam terms, freed seats, request status…), newest first.",
+    module: "school",
+    write: false,
+    schema: z.object({ since: date.optional() }),
+    run: async (u, i) => (await school.getChanges(u, { since: i.since ? new Date(i.since) : undefined, limit: 50 })).map((c) => ({ kind: c.kind, title: c.title, body: c.body, at: c.createdAt })),
+  }),
+  tool({
+    name: "school_prepare_exam_register",
+    description: "Prepare (NOT execute) registering for an exam term (ztid from school_exams view=available). Reads the live term from SIS and returns a preview with actionId. Show the preview and execute with school_execute_prepared only after the user's explicit yes.",
+    module: "school",
+    write: false,
+    schema: z.object({ ztid: z.string().regex(/^\d+$/) }),
+    run: async (u, i) => {
+      const p = await schoolPrepare(u, "exam_register", i.ztid);
+      return { ...p, previewText: schoolPreviewText(p) };
+    },
+  }),
+  tool({
+    name: "school_prepare_exam_unregister",
+    description: "Prepare (NOT execute) deregistering from an exam term I'm registered for. Returns a preview with actionId; execute with school_execute_prepared only after the user's explicit yes.",
+    module: "school",
+    write: false,
+    schema: z.object({ ztid: z.string().regex(/^\d+$/) }),
+    run: async (u, i) => {
+      const p = await schoolPrepare(u, "exam_unregister", i.ztid);
+      return { ...p, previewText: schoolPreviewText(p) };
+    },
+  }),
+  tool({
+    name: "school_watch_seat",
+    description: "Watch a full exam term and push the user when a seat frees up (checked every ~8 min). autoRegister only if the user explicitly asked to be registered automatically.",
+    module: "school",
+    write: true,
+    schema: z.object({ ztid: z.string().regex(/^\d+$/), course: z.string().describe("course name shown to the user"), autoRegister: z.boolean().default(false) }),
+    summarize: (i) => `Hlídat volné místo: ${i.course}${i.autoRegister ? " (a automaticky přihlásit)" : ""}`,
+    run: (u, i) => school.addWatch(u, "seat", i.ztid, { autoRegister: i.autoRegister, label: i.course }),
+  }),
+  tool({
+    name: "school_execute_prepared",
+    description: "Execute an action prepared by school_prepare_exam_register / school_prepare_exam_unregister. Call ONLY after the user has seen the preview and explicitly confirmed. Previews expire after 15 minutes; each runs once and the result is verified in SIS.",
+    module: "school",
+    write: true,
+    schema: z.object({ actionId: z.string().uuid(), preview: z.string().describe("previewText shown to the user") }),
+    summarize: (i) => i.preview,
+    run: (u, i) => schoolExecute(u, i.actionId),
+  }),
 
   /* ── E-mail (Gmail with the user's business addresses as aliases) ── */
   tool({

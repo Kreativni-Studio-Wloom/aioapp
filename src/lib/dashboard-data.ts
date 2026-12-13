@@ -10,6 +10,7 @@ import { addMonths, monthlySeries } from "@/lib/income/service";
 import { getPortfolioSummary } from "@/lib/portfolio/summary";
 import { getNetWorthHistory } from "@/lib/portfolio/service";
 import { listGoals } from "@/lib/goals/service";
+import { getSchoolSummary } from "@/lib/sis/summary";
 import type { DashData } from "@/app/(app)/dashboard-widgets";
 
 /** Stored layout: the profile column (synced across devices), else the legacy per-device cookie, else default. */
@@ -44,7 +45,7 @@ async function safe<T>(p: Promise<T>): Promise<T | null> {
 export async function loadDashData(userId: string, needs: Iterable<DataNeed>): Promise<DashData> {
   const n = new Set(needs);
   const ym = isoDate().slice(0, 7);
-  const [w, nu, i, months, p, nw, goals] = await Promise.all([
+  const [w, nu, i, months, p, nw, goals, school] = await Promise.all([
     n.has("workout") ? safe(getWorkoutSummary(userId)) : null,
     n.has("nutrition") ? safe(getNutritionSummary(userId)) : null,
     n.has("income") ? safe(getIncomeSummary(userId)) : null,
@@ -52,6 +53,7 @@ export async function loadDashData(userId: string, needs: Iterable<DataNeed>): P
     n.has("portfolio") ? safe(getPortfolioSummary(userId)) : null,
     n.has("netWorthHistory") ? safe(getNetWorthHistory(userId, 365)) : null,
     n.has("goals") ? safe(listGoals(userId)) : null,
+    n.has("school") ? safe(getSchoolSummary(userId)) : null,
   ]);
-  return { w, n: nu, i, months, p, nw, goals, loaded: [...n] };
+  return { w, n: nu, i, months, p, nw, goals, school, loaded: [...n] };
 }

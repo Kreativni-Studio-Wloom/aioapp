@@ -156,6 +156,14 @@ Lokálně bez Googlu jde rozhraní vyzkoušet s ukázkovými daty: `EMAIL_MOCK=1
 
 ---
 
+## 11. Škola (SIS UK)
+
+1. Nové tabulky `sis_*`: `npm run db:setup:prod` – vytvoří je a rovnou na nich zapne RLS (`scripts/enable-rls.ts`), aby je veřejné Supabase API nepřečetlo. Pokud použiješ jen `npx drizzle-kit push`, spusť potom i `npx tsx scripts/enable-rls.ts`.
+2. Šifrovací klíč: **povinně** `SIS_ENCRYPTION_KEY` (`openssl rand -hex 32`, jiný než `EMAIL_ENCRYPTION_KEY`) na Vercelu. Bez něj SIS nejde připojit. Když se klíč změní, je potřeba SIS připojit znovu.
+3. Synchronizace každých 5 minut: v Supabase → SQL Editor spusť `scripts/sis-cron.sql` (předtím do něj vlož URL appky a `CRON_SECRET`). Volá `/api/cron/sis`; co se v daném běhu stáhne, rozhoduje appka sama (rozvrh à 30 min, ve zkouškovém vypsané termíny à 15 min, hlídání míst à 8 min…).
+4. V appce **Nastavení → Škola**: login a heslo do SIS. Appka se jednou přihlásí, sama si přečte token kalendáře a od té doby se do SISu přihlašuje sama.
+5. Fáze 0 (ověření na živém SISu a fixtures pro parsery): `SIS_LOGIN=… SIS_PASSWORD=… npx tsx scripts/sis-probe.ts` → uloží anonymizované stránky do `src/lib/sis/__fixtures__/`. Starší uložené stránky znovu anonymizuje `npx tsx scripts/sis-anonymize.ts`.
+
 ## Architektura v kostce
 
 ```
