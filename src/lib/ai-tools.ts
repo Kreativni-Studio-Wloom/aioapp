@@ -53,7 +53,7 @@ export const TOOLS: ToolDef[] = [
   tool({
     name: "email_search_threads",
     description:
-      "List e-mail threads. view: open (inbox, default), new (no status yet / new reply), in_progress, waiting (waiting for the other side), resolved, sent, starred, important, all (received mail), spam, trash. category (inbox views only): primary (main mail – default for humans), promotions, social, updates, forums. mailbox: one of the user's addresses (from email_list_mailboxes) to filter by. query: Gmail search syntax (from:, subject:, after:YYYY/MM/DD, has:attachment, words). Returns id, subject, from, date, status, mailboxes, unread.",
+      "List e-mail threads. view: open (inbox, default), new (no status yet / new reply), in_progress, waiting (waiting for the other side), resolved, sent, starred, important, all (received mail), spam, trash. category (inbox views only, omit for the whole inbox): primary, promotions, social, updates, forums. mailbox: one of the user's addresses (from email_list_mailboxes) to filter by. query: Gmail search syntax (from:, subject:, after:YYYY/MM/DD, has:attachment, words) – a query always searches all mail except spam/trash, whatever the view. Returns id, subject, from, date, status, mailboxes, unread.",
     module: "email",
     write: false,
     schema: z.object({

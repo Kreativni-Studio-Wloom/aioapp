@@ -11,7 +11,7 @@
  */
 import type { MailboxInfo, ThreadDetail, ThreadSummary } from "@/lib/email/types";
 
-export type Meta = { configured: boolean; connected: boolean; account: string | null; mailboxes: MailboxInfo[] };
+export type Meta = { configured: boolean; connected: boolean; account: string | null; mailboxes: MailboxInfo[]; unread?: number };
 export type ListEntry = { at: number; threads: ThreadSummary[]; next: string | null };
 
 const LS_LISTS = "aio-mail-lists-v2";

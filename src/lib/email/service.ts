@@ -114,7 +114,7 @@ export function textToHtml(text: string) {
 type Cache = {
   profile: Map<string, { at: number; hid: Promise<string> }>;
   lists: Map<string, { at: number; hid: string; page: ThreadPage }>;
-  counts: Map<string, { at: number; hid: string; boxes: MailboxInfo[] }>;
+  counts: Map<string, { at: number; hid: string; boxes: MailboxInfo[]; unread: number }>;
   summaries: Map<string, { hid: string; summary: ThreadSummary }>;
   details: Map<string, { hid: string; detail: ThreadDetail }>;
   labels: Map<string, Record<StatusKey, string>>;
@@ -206,19 +206,43 @@ export async function setMailboxName(userId: string, email: string, name: string
   return { ok: true, email: id.email, label };
 }
 
-/** Unread counts of the main inbox (like Gmail: the "Primary" tab only, no promotions etc.). */
+/** Current history id of the mailbox – changes with every new message or change (1 quota unit). */
+export async function mailState(userId: string): Promise<{ historyId: string }> {
+  if (isMock()) return { historyId: mock.revision() };
+  return { historyId: await accountHistoryId(userId) };
+}
+
+/** Exact number of unread threads of a query (up to 500; resultSizeEstimate is far too rough). */
+async function countThreads(userId: string, q: string) {
+  const p = new URLSearchParams({ maxResults: "500", q, fields: "threads(id),nextPageToken" });
+  const r = await gmail<{ threads?: unknown[]; nextPageToken?: string }>(userId, `/threads?${p}`);
+  return (r.threads?.length ?? 0) + (r.nextPageToken ? 1 : 0);
+}
+
+/** Unread counts of the inbox per mailbox (the whole inbox, as Gmail's "Doručená pošta"). */
 export async function listMailboxes(userId: string): Promise<MailboxInfo[]> {
-  if (isMock()) return mock.mailboxes();
+  return (await mailboxesWithTotal(userId)).boxes;
+}
+
+/** Mailboxes + the unread count of the whole inbox (a thread sent to two addresses counts once). */
+export async function mailboxesWithTotal(userId: string): Promise<{ boxes: MailboxInfo[]; unread: number }> {
+  if (isMock()) {
+    const boxes = mock.mailboxes();
+    return { boxes, unread: mock.unreadTotal() };
+  }
   const [ids, names, hid] = await Promise.all([listIdentities(userId), mailboxNames(userId), accountHistoryId(userId).catch(() => "")]);
   const hit = cache.counts.get(userId);
-  if (hit && hid && hit.hid === hid && Date.now() - hit.at < LIST_TTL) return hit.boxes.map((b) => ({ ...b, label: names[b.email] ?? "" }));
-  const boxes = await pool(ids, 4, async (i) => {
-    const q = `is:unread in:inbox ${categoryQuery("primary")} ${mailboxQuery(i, ids)}`;
-    const r = await gmail<{ resultSizeEstimate?: number }>(userId, `/threads?maxResults=1&q=${encodeURIComponent(q)}`).catch(() => ({ resultSizeEstimate: 0 }));
-    return { ...i, unread: r.resultSizeEstimate ?? 0, label: names[i.email] ?? "" };
-  });
-  if (hid) cache.counts.set(userId, { at: Date.now(), hid, boxes });
-  return boxes;
+  if (hit && hid && hit.hid === hid && Date.now() - hit.at < LIST_TTL) return { boxes: hit.boxes.map((b) => ({ ...b, label: names[b.email] ?? "" })), unread: hit.unread };
+  const [boxes, inbox] = await Promise.all([
+    pool(ids, 4, async (i) => {
+      const unread = await countThreads(userId, `is:unread in:inbox ${mailboxQuery(i, ids)}`).catch(() => 0);
+      return { ...i, unread, label: names[i.email] ?? "" };
+    }),
+    gmail<{ threadsUnread?: number }>(userId, "/labels/INBOX").catch(() => null),
+  ]);
+  const unread = inbox?.threadsUnread ?? boxes.reduce((s, b) => s + b.unread, 0);
+  if (hid) cache.counts.set(userId, { at: Date.now(), hid, boxes, unread });
+  return { boxes, unread };
 }
 
 /**
@@ -228,6 +252,37 @@ export async function listMailboxes(userId: string): Promise<MailboxInfo[]> {
 function categoryQuery(c: EmailCategory) {
   if (c === "primary") return "-category:promotions -category:social -category:updates -category:forums";
   return `category:${c}`;
+}
+
+/**
+ * The user's search in Gmail syntax. Czech operators are translated (od: → from:, komu: → to:, …),
+ * everything else is passed on as typed, so all Gmail operators keep working.
+ */
+export function translateQuery(q: string) {
+  const ops: Record<string, string> = {
+    od: "from",
+    komu: "to",
+    kopie: "cc",
+    predmet: "subject",
+    "předmět": "subject",
+    priloha: "filename",
+    "příloha": "filename",
+    stitek: "label",
+    "štítek": "label",
+    pred: "before",
+    "před": "before",
+    po: "after",
+  };
+  let out = q.replace(/(^|\s)(-?)([\p{L}]+):/gu, (m, sp: string, neg: string, op: string) => {
+    const en = ops[op.toLowerCase()];
+    return en ? `${sp}${neg}${en}:` : m;
+  });
+  const words: Record<string, string> = { "má:přílohu": "has:attachment", "ma:prilohu": "has:attachment", "je:nepřečtené": "is:unread", "je:neprectene": "is:unread", "je:hvězdička": "is:starred" };
+  out = out
+    .split(/(\s+)/)
+    .map((w) => words[w.replace(/^-/, "").toLowerCase()] ? `${w.startsWith("-") ? "-" : ""}${words[w.replace(/^-/, "").toLowerCase()]}` : w)
+    .join("");
+  return out;
 }
 
 /** Gmail query selecting mail of one mailbox. The primary address excludes mail of the aliases. */
@@ -423,11 +478,14 @@ export async function listThreads(userId: string, opts: ListOptions = {}): Promi
   const [ids, labels] = await Promise.all([listIdentities(userId), statusLabelIds(userId)]);
   const parts: string[] = [];
   const labelIds: string[] = [];
-  switch (view) {
+  const search = opts.q?.trim() ? translateQuery(opts.q.trim()) : "";
+  // a search looks through all mail (as Gmail does: everything except spam and trash), whatever view is open
+  if (search) parts.push(search);
+  else switch (view) {
     case "open":
     case "new":
-      // received mail only – a thread I started stays in "Odeslané" until someone answers
-      parts.push("in:inbox -in:sent");
+      // exactly Gmail's inbox: every thread with the INBOX label (a thread I started has none until someone answers)
+      labelIds.push("INBOX");
       if (opts.category) parts.push(categoryQuery(opts.category));
       break;
     case "in_progress":
@@ -456,36 +514,46 @@ export async function listThreads(userId: string, opts: ListOptions = {}): Promi
   }
   if (opts.mailbox) {
     const i = ids.find((x) => lc(x.email) === lc(opts.mailbox!));
-    if (i) parts.push(mailboxQuery(i, ids, view === "sent"));
+    if (i) parts.push(mailboxQuery(i, ids, view === "sent" && !search));
   }
-  if (opts.q?.trim()) parts.push(opts.q.trim());
-  const p = new URLSearchParams({ maxResults: String(Math.min(opts.pageSize ?? 25, 50)) });
-  if (parts.length) p.set("q", parts.join(" "));
-  for (const l of labelIds) p.append("labelIds", l);
-  if (view === "trash" || view === "spam") p.set("includeSpamTrash", "true");
-  if (opts.pageToken) p.set("pageToken", opts.pageToken);
-  const list = await gmail<{ threads?: { id: string; historyId?: string }[]; nextPageToken?: string; resultSizeEstimate?: number }>(userId, `/threads?${p}`);
-  const sent = view === "sent";
-  // only threads that changed since we last saw them are downloaded – in one batch request
-  const items = list.threads ?? [];
+  const pageSize = Math.min(opts.pageSize ?? 25, 50);
+  const sent = view === "sent" && !search;
   const ck = (id: string) => `${userId}|${id}|${sent ? "s" : "r"}`;
-  const missing = items.filter((x) => {
-    const c = cache.summaries.get(ck(x.id));
-    return !c || !x.historyId || c.hid !== x.historyId;
-  });
-  const meta = META_HEADERS.map((h) => `metadataHeaders=${encodeURIComponent(h)}`).join("&");
-  const fields = encodeURIComponent("id,historyId,snippet,messages(id,threadId,labelIds,snippet,internalDate,payload(mimeType,headers))");
-  const fetched = await gmailBatch<GThread>(userId, missing.map((x) => `/threads/${x.id}?format=metadata&${meta}&fields=${fields}`));
-  for (const th of fetched) {
-    if (!th?.id) continue;
-    const summary = summarize(th, ids, labels, sent);
-    remember(cache.summaries, ck(th.id), { hid: th.historyId ?? "", summary }, 4000);
+  // status views are refined by the status of the latest message (a new reply makes a thread "new"
+  // again) – those keep reading pages until the page is full, so the list never looks short
+  const refine = search ? null : view === "new" ? "new" : view === "in_progress" || view === "waiting" ? view : null;
+  let out: ThreadSummary[] = [];
+  let token = opts.pageToken ?? null;
+  let estimate = 0;
+  for (let round = 0; round < (refine ? 4 : 1); round++) {
+    const p = new URLSearchParams({ maxResults: String(pageSize) });
+    if (parts.length) p.set("q", parts.join(" "));
+    for (const l of labelIds) p.append("labelIds", l);
+    if (!search && (view === "trash" || view === "spam")) p.set("includeSpamTrash", "true");
+    if (token) p.set("pageToken", token);
+    const list = await gmail<{ threads?: { id: string; historyId?: string }[]; nextPageToken?: string; resultSizeEstimate?: number }>(userId, `/threads?${p}`);
+    // only threads that changed since we last saw them are downloaded – in one batch request
+    const items = list.threads ?? [];
+    const missing = items.filter((x) => {
+      const c = cache.summaries.get(ck(x.id));
+      return !c || !x.historyId || c.hid !== x.historyId;
+    });
+    const meta = META_HEADERS.map((h) => `metadataHeaders=${encodeURIComponent(h)}`).join("&");
+    const fields = encodeURIComponent("id,historyId,snippet,messages(id,threadId,labelIds,snippet,internalDate,payload(mimeType,headers))");
+    const fetched = await gmailBatch<GThread>(userId, missing.map((x) => `/threads/${x.id}?format=metadata&${meta}&fields=${fields}`));
+    for (const th of fetched) {
+      if (!th?.id) continue;
+      const summary = summarize(th, ids, labels, sent);
+      remember(cache.summaries, ck(th.id), { hid: th.historyId ?? "", summary }, 4000);
+    }
+    let got = items.map((x) => cache.summaries.get(ck(x.id))?.summary).filter((x): x is ThreadSummary => !!x);
+    if (refine) got = got.filter((x) => x.status === refine);
+    out = [...out, ...got.filter((x) => !out.some((o) => o.id === x.id))];
+    token = list.nextPageToken ?? null;
+    estimate = list.resultSizeEstimate ?? out.length;
+    if (!token || out.length >= pageSize) break;
   }
-  let out = items.map((x) => cache.summaries.get(ck(x.id))?.summary).filter((x): x is ThreadSummary => !!x);
-  // status views are refined by the status of the latest message (a new reply makes a thread "new" again)
-  if (view === "new") out = out.filter((x) => x.status === "new");
-  if (view === "in_progress" || view === "waiting") out = out.filter((x) => x.status === view);
-  const page = { threads: out, nextPageToken: list.nextPageToken ?? null, estimate: list.resultSizeEstimate ?? out.length };
+  const page = { threads: out, nextPageToken: token, estimate };
   const hid = await hidP;
   if (hid) remember(cache.lists, key, { at: Date.now(), hid, page }, 300);
   return page;

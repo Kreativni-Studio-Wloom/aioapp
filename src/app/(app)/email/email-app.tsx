@@ -18,6 +18,7 @@ import {
   Image as ImageIcon,
   Inbox,
   Info,
+  Layers,
   Lock,
   Mail,
   MailOpen,
@@ -82,7 +83,14 @@ const lc = (s: string) => s.trim().toLowerCase();
 const STATUS_VIEWS: EmailView[] = ["open", "new", "in_progress", "waiting", "resolved"];
 const FOLDER_VIEWS: EmailView[] = ["sent", "important", "starred", "all", "spam", "trash"];
 
-const CATEGORY_ICON: Record<EmailCategory, typeof Inbox> = { primary: Inbox, promotions: Tag, social: Users, updates: Info, forums: MessagesSquare };
+type InboxTab = EmailCategory | "all";
+const INBOX_TABS: InboxTab[] = ["all", ...CATEGORIES];
+const TAB_LABEL: Record<InboxTab, string> = { all: "Vše", ...CATEGORY_LABEL };
+const CATEGORY_ICON: Record<InboxTab, typeof Inbox> = { all: Layers, primary: Inbox, promotions: Tag, social: Users, updates: Info, forums: MessagesSquare };
+const LS_TAB = "aio-mail-tab";
+
+/** How often the app asks Gmail whether anything changed (1 quota unit per check). */
+const POLL_MS = 12_000;
 
 export const STATUS_ICON: Record<EmailStatus, typeof Circle> = { new: Circle, in_progress: Clock, waiting: Hourglass, resolved: CheckCircle2 };
 
@@ -114,7 +122,8 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   const [metaError, setMetaError] = useState<string | null>(null);
   const [mailbox, setMailbox] = useState<string | null>(null);
   const [view, setView] = useState<EmailView>("open");
-  const [category, setCategory] = useState<EmailCategory>("primary");
+  // "Vše" = the whole inbox, as Gmail's "Doručená pošta" – nothing is hidden behind a tab by default
+  const [category, setCategoryState] = useState<InboxTab>("all");
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -136,8 +145,11 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
 
-  const inbox = INBOX_VIEWS.includes(view);
-  const key = listKey(view, inbox ? category : null, mailbox, query);
+  const searching = !!query;
+  const inbox = INBOX_VIEWS.includes(view) && !searching;
+  const cat = inbox && category !== "all" ? category : null;
+  // a search covers all mail, so its results don't depend on the open view
+  const key = searching ? listKey("search", null, mailbox, query) : listKey(view, cat, mailbox, "");
   const keyRef = useRef(key);
   keyRef.current = key;
 
@@ -173,17 +185,28 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
       setLoading(true);
       setListError(null);
       try {
-        const p = new URLSearchParams({ view });
-        if (inbox) p.set("category", category);
+        const p = new URLSearchParams({ view: searching ? "all" : view });
+        if (cat) p.set("category", cat);
         if (mailbox) p.set("mailbox", mailbox);
         if (query) p.set("q", query);
         if (append && next) p.set("pageToken", next);
         const r = await api<{ threads: ThreadSummary[]; nextPageToken: string | null }>(`/api/email/threads?${p}`);
         if (id !== reqId.current || k !== keyRef.current) return;
-        const merged = append ? [...threadsRef.current, ...r.threads.filter((x) => !threadsRef.current.some((c) => c.id === x.id))] : r.threads;
+        const cur = threadsRef.current;
+        let merged: ThreadSummary[];
+        let nextToken = r.nextPageToken;
+        if (append) merged = [...cur, ...r.threads.filter((x) => !cur.some((c) => c.id === x.id))];
+        else if (r.nextPageToken && cur.length > r.threads.length) {
+          // a refresh of the first page keeps the pages already scrolled to (older than the fresh page)
+          const fresh = new Set(r.threads.map((x) => x.id));
+          const oldest = r.threads[r.threads.length - 1]?.date ?? "";
+          const rest = cur.filter((x) => !fresh.has(x.id) && x.date <= oldest);
+          merged = [...r.threads, ...rest];
+          if (rest.length) nextToken = next;
+        } else merged = r.threads;
         setThreads(merged);
-        setNext(r.nextPageToken);
-        writeList(k, { at: Date.now(), threads: merged, next: r.nextPageToken });
+        setNext(nextToken);
+        writeList(k, { at: Date.now(), threads: merged, next: nextToken });
         setContacts((c) => [...new Set([...c, ...r.threads.map((x) => x.from.email).filter((e) => e.includes("@"))])]);
         // warm up the top of the list so opening it is instant
         if (!append && document.visibilityState === "visible") {
@@ -198,7 +221,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         if (id === reqId.current) setLoading(false);
       }
     },
-    [view, inbox, category, mailbox, query, next, loadMeta],
+    [view, searching, cat, mailbox, query, next, loadMeta],
   );
 
   // first paint from the local cache, then fresh data (the list doesn't wait for the mailboxes)
@@ -209,8 +232,23 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
     try {
       setContacts(JSON.parse(localStorage.getItem("aio-mail-contacts") ?? "[]") as string[]);
     } catch {}
+    try {
+      const tab = localStorage.getItem(LS_TAB) as InboxTab | null;
+      if (tab && INBOX_TABS.includes(tab)) setCategoryState(tab);
+    } catch {}
     loadMeta();
   }, [loadMeta]);
+
+  const setCategory = (c: InboxTab) => {
+    setCategoryState(c);
+    try {
+      localStorage.setItem(LS_TAB, c);
+    } catch {}
+  };
+  const clearSearch = () => {
+    setQ("");
+    setQuery("");
+  };
 
   useEffect(() => {
     if (!contacts.length) return;
@@ -230,22 +268,49 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, meta?.connected]);
 
-  // refresh while visible (cheap: the server answers from its cache unless Gmail has news)
+  // live updates: every few seconds the app asks whether anything changed in Gmail (one cheap call);
+  // only then the list and the counts are reloaded – new mail shows up within seconds
+  const lastHid = useRef<string | null>(null);
+  const loadThreadsRef = useRef(loadThreads);
+  loadThreadsRef.current = loadThreads;
   useEffect(() => {
     if (!meta?.connected) return;
-    const tick = () => {
-      if (document.visibilityState === "visible") {
-        loadThreads(false);
-        loadMeta();
+    let busy = false;
+    let ticks = 0;
+    const check = async (force = false) => {
+      if (busy) return;
+      // in the background only every ~minute (the counts in the tab title stay current)
+      if (document.visibilityState !== "visible" && !force && ++ticks % 5) return;
+      busy = true;
+      try {
+        const { historyId } = await api<{ historyId: string }>("/api/email/state");
+        if (historyId && historyId !== lastHid.current) {
+          const first = lastHid.current === null;
+          lastHid.current = historyId;
+          if (!first) {
+            loadThreadsRef.current(false);
+            loadMeta();
+          }
+        }
+      } catch {
+        /* offline – the next tick tries again */
+      } finally {
+        busy = false;
       }
     };
-    const t = setInterval(tick, 45_000);
-    document.addEventListener("visibilitychange", tick);
+    check(true);
+    const t = setInterval(check, POLL_MS);
+    const wake = () => document.visibilityState === "visible" && check(true);
+    document.addEventListener("visibilitychange", wake);
+    window.addEventListener("focus", wake);
+    window.addEventListener("online", wake);
     return () => {
       clearInterval(t);
-      document.removeEventListener("visibilitychange", tick);
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("online", wake);
     };
-  }, [meta?.connected, loadThreads, loadMeta]);
+  }, [meta?.connected, loadMeta]);
 
   // open a thread: cached version immediately, fresh one (and "read") in the background
   useEffect(() => {
@@ -284,6 +349,27 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
       alive = false;
     };
   }, [selected, meta?.connected, scheduleMeta]);
+
+  // a new message arrived in the thread that is open: show it without reopening
+  useEffect(() => {
+    if (!selected || !detail || detail.id !== selected || detailLoading) return;
+    const sum = threads.find((t) => t.id === selected);
+    const lastDate = detail.messages[detail.messages.length - 1]?.date ?? "";
+    if (!sum || sum.date <= lastDate) return;
+    fetchDetail(selected, { historyId: sum.historyId, markRead: true })
+      .then((d) => setDetail((cur) => (cur && cur.id === d.id ? d : cur)))
+      .catch(() => {});
+  }, [threads, selected, detail, detailLoading]);
+
+  // unread count in the tab title, so new mail is visible from other tabs too
+  const unreadAll = meta?.unread ?? meta?.mailboxes.reduce((n, b) => n + b.unread, 0) ?? 0;
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+\)\s*/, "");
+    document.title = unreadAll ? `(${unreadAll}) ${base}` : base;
+    return () => {
+      document.title = document.title.replace(/^\(\d+\)\s*/, "");
+    };
+  }, [unreadAll]);
 
   useEffect(() => {
     if (!toast) return;
@@ -481,7 +567,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   }
 
   const boxes = meta?.mailboxes ?? [];
-  const totalUnread = boxes.reduce((s, b) => s + b.unread, 0);
+  const totalUnread = unreadAll;
   const showSkeleton = !threads.length && (loading || !meta) && !listError;
 
   return (
@@ -520,13 +606,13 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
           {/* views: workflow statuses | folders */}
           <div className="no-scrollbar -mx-4 flex items-center gap-1 overflow-x-auto px-4 pb-2 md:mx-0 md:flex-wrap md:px-0">
             {STATUS_VIEWS.map((v) => (
-              <ViewTab key={v} active={view === v} onClick={() => setView(v)}>
+              <ViewTab key={v} active={!searching && view === v} onClick={() => (setView(v), clearSearch())}>
                 {VIEW_LABEL[v]}
               </ViewTab>
             ))}
             <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line-strong" />
             {FOLDER_VIEWS.map((v) => (
-              <ViewTab key={v} active={view === v} onClick={() => setView(v)}>
+              <ViewTab key={v} active={!searching && view === v} onClick={() => (setView(v), clearSearch())}>
                 {VIEW_LABEL[v]}
               </ViewTab>
             ))}
@@ -534,7 +620,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
           {/* inbox categories, as the tabs in Gmail */}
           {inbox && (
             <div className="no-scrollbar -mx-4 mb-2 flex overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0" role="tablist" aria-label="Kategorie">
-              {CATEGORIES.map((c) => {
+              {INBOX_TABS.map((c) => {
                 const Icon = CATEGORY_ICON[c];
                 const on = category === c;
                 return (
@@ -547,7 +633,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
                     className={cn("relative flex h-10 shrink-0 items-center gap-1.5 px-3 text-sm font-medium transition-colors", on ? "text-fg" : "text-muted hover:text-fg")}
                   >
                     <Icon className="h-4 w-4" strokeWidth={on ? 2.2 : 1.8} />
-                    {CATEGORY_LABEL[c]}
+                    {TAB_LABEL[c]}
                     {on && <motion.span layoutId="mail-cat" className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-fg" transition={{ type: "spring", damping: 32, stiffness: 420 }} />}
                   </button>
                 );
@@ -571,7 +657,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
                 setQ(e.target.value);
                 if (!e.target.value) setQuery("");
               }}
-              placeholder="Hledat (od:, předmět, text…)"
+              placeholder="Hledat ve všech e-mailech"
               enterKeyHint="search"
               type="search"
               className="h-11 w-full rounded-xl border border-line bg-bg-elev pl-9 pr-10 outline-none focus:border-fg/40 md:h-10"
@@ -580,6 +666,17 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             </button>
           </form>
+          {searching && (
+            <div className="mb-2 flex items-center gap-2 px-1 text-xs text-muted">
+              <Search className="h-3.5 w-3.5" />
+              <span className="min-w-0 flex-1 truncate">
+                Výsledky ve všech zprávách{mailbox ? ` schránky ${boxLabel(mailbox, boxes)}` : ""} (kromě spamu a koše)
+              </span>
+              <button type="button" onClick={clearSearch} className="shrink-0 font-medium text-fg-soft hover:text-fg">
+                Zrušit hledání
+              </button>
+            </div>
+          )}
           {/* activity indicator: the cached list is shown while the fresh one loads */}
           <div className="relative mb-2 h-0.5 overflow-hidden rounded-full" aria-hidden>
             {loading && threads.length > 0 && <div className="mail-progress absolute inset-y-0 w-1/3 rounded-full bg-fg/50" />}
@@ -594,7 +691,13 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
               <ListSkeleton />
             ) : !threads.length ? (
               <Empty title={query ? "Nic nenalezeno" : view === "open" ? "Vše vyřízeno" : view === "spam" ? "Spam je prázdný" : "Žádné e-maily"}>
-                {view === "open" && !query ? (category === "primary" ? "Ve vybraných schránkách nic nečeká." : `V kategorii ${CATEGORY_LABEL[category]} nic není.`) : undefined}
+                {query
+                  ? "Hledáno ve všech zprávách. Tip: od:jan@firma.cz, předmět:faktura, má:přílohu, před:2026/01/01"
+                  : view === "open"
+                    ? category === "all"
+                      ? "Ve vybraných schránkách nic nečeká."
+                      : `V kategorii ${TAB_LABEL[category]} nic není.`
+                    : undefined}
               </Empty>
             ) : (
               <ul className="flex flex-col gap-1.5 pb-4">
@@ -827,7 +930,7 @@ function ThreadRow({
               {t.lastFromMe && !t.from.name?.startsWith("Komu:") && <CornerUpLeft className="mr-1 inline h-3 w-3 -translate-y-px" aria-label="Odpověděl jsi" />}
               {t.snippet}
             </div>
-            {(showBoxes || t.status !== "new" || t.newReply || t.hasAttachments || t.starred || t.important) && (
+            {(showBoxes || t.status !== "new" || t.newReply || t.hasAttachments || t.starred) && (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 {showBoxes &&
                   t.mailboxes.map((m) => (
@@ -841,7 +944,6 @@ function ThreadRow({
                     {t.newReply ? "Nová odpověď" : STATUS_LABEL[t.status]}
                   </span>
                 )}
-                {t.important && <Bookmark className="h-3.5 w-3.5 fill-current text-fg" aria-label="Důležité" />}
                 {t.hasAttachments && <Paperclip className="h-3.5 w-3.5 text-muted" aria-label="Přílohy" />}
                 {t.starred && <Star className="h-3.5 w-3.5 fill-current text-fg" aria-label="Hvězdička" />}
               </div>
@@ -937,9 +1039,6 @@ function Reader({
         </button>
         <div className="ml-auto flex items-center">
           {loading && <Spinner className="mr-1" />}
-          <IconBtn title={thread.important ? "Není důležité" : "Označit jako důležité"} onClick={() => onAction(thread.important ? "unimportant" : "important", thread.important ? "Odebráno z důležitých" : "Označeno jako důležité")} active={thread.important}>
-            <Bookmark className={cn("h-5 w-5", thread.important && "fill-current")} />
-          </IconBtn>
           <IconBtn title={thread.starred ? "Odebrat hvězdičku (s)" : "Hvězdička (s)"} onClick={() => onAction(thread.starred ? "unstar" : "star", "")} active={thread.starred}>
             <Star className={cn("h-5 w-5", thread.starred && "fill-current")} />
           </IconBtn>
@@ -969,7 +1068,14 @@ function Reader({
               <MoreHorizontal className="h-5 w-5" />
             </IconBtn>
             {more && (
-              <div className="absolute right-0 top-11 z-20 w-52 rounded-xl border border-line bg-bg-elev p-1 shadow-lg" onMouseLeave={() => setMore(false)}>
+              <div className="absolute right-0 top-11 z-20 w-56 rounded-xl border border-line bg-bg-elev p-1 shadow-lg" onMouseLeave={() => setMore(false)}>
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-card"
+                  onClick={() => (setMore(false), onAction(thread.important ? "unimportant" : "important", thread.important ? "Odebráno z důležitých" : "Přidáno do důležitých"))}
+                >
+                  <Bookmark className="h-4 w-4" /> {thread.important ? "Odebrat z důležitých" : "Přidat do důležitých"}
+                </button>
                 {spam ? (
                   <button type="button" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-card" onClick={() => (setMore(false), onAction("notspam", "Přesunuto do doručených"))}>
                     <Inbox className="h-4 w-4" /> Není spam

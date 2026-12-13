@@ -22,7 +22,7 @@ export const SWIPE_LABEL: Record<SwipeAction, string> = {
 };
 
 const KEY = "aio-mail-swipe";
-const DEFAULTS: SwipeSettings = { right: "read", left: "important" };
+const DEFAULTS: SwipeSettings = { right: "read", left: "archive" };
 const listeners = new Set<() => void>();
 let snapshot: SwipeSettings | null = null;
 

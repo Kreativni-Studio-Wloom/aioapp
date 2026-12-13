@@ -192,8 +192,18 @@ export function mailboxes(): MailboxInfo[] {
   return s.ids.map((i) => ({
     ...i,
     label: s.names?.[i.email] ?? "",
-    unread: s.threads.filter((t) => t.inbox && !t.spam && (t.category ?? "primary") === "primary" && t.messages.some((m) => m.unread) && boxes(t).includes(i.email)).length,
+    unread: s.threads.filter((t) => t.inbox && !t.spam && !t.trash && t.messages.some((m) => m.unread) && boxes(t).includes(i.email)).length,
   }));
+}
+
+export function unreadTotal() {
+  return store().threads.filter((t) => t.inbox && !t.spam && !t.trash && t.messages.some((m) => m.unread)).length;
+}
+
+/** Changes with every change of any thread (like Gmail's account history id). */
+export function revision() {
+  const s = store();
+  return `${s.threads.length}:${s.threads.reduce((n, t) => n + (t.rev ?? 0), 0)}`;
 }
 
 export function setName(email: string, label: string) {
@@ -305,13 +315,14 @@ export function listThreads(opts: { view?: EmailView; category?: EmailCategory |
   const inCat = (t: MockThread) => !opts.category || (t.category ?? "primary") === opts.category;
   const received = (t: MockThread) => t.messages.some((m) => !m.fromMe);
   const list = store()
-    .threads.filter((t) => (view === "trash" ? t.trash : !t.trash))
-    .filter((t) => (view === "spam" ? !!t.spam : !t.spam))
+    .threads.filter((t) => (view === "trash" && !q ? t.trash : !t.trash))
+    .filter((t) => (view === "spam" && !q ? !!t.spam : !t.spam))
     .filter((t) => {
+      if (q) return true; // a search looks through all mail
       const st = effective(t).status;
       switch (view) {
         case "open":
-          return t.inbox && received(t) && inCat(t);
+          return t.inbox && inCat(t);
         case "new":
           return t.inbox && received(t) && inCat(t) && st === "new";
         case "important":
