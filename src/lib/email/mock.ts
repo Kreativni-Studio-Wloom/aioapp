@@ -342,6 +342,8 @@ export function listThreads(opts: { view?: EmailView; category?: EmailCategory |
           return st === view;
         case "sent":
           return t.messages.some((m) => m.fromMe);
+        case "drafts":
+          return false;
         case "starred":
           return t.starred;
         default:

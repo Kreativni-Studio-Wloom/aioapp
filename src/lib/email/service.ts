@@ -396,8 +396,9 @@ function addrsOf(m: GMessage): MsgAddrs {
  * `sent`: the list of sent mail – the row shows the latest message I sent ("Komu: …").
  * Otherwise the row shows the latest message of the other party (sender, its text).
  */
-function summarize(th: GThread, ids: Identity[], labels: Record<StatusKey, string>, sent = false): ThreadSummary {
-  const msgs = (th.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
+function summarize(th: GThread, ids: Identity[], labels: Record<StatusKey, string>, sent = false, drafts = false): ThreadSummary {
+  // the Koncepty view lists drafts, so there they count; everywhere else they are left out
+  const msgs = drafts ? (th.messages ?? []) : (th.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
   const own = new Set(ids.map((i) => lc(i.email)));
   const last = msgs[msgs.length - 1] ?? th.messages?.[0];
   const isMine = (m: GMessage) => !!m.labelIds?.includes("SENT") || own.has(lc(parseAddressList(header(m.payload, "From"))[0]?.email ?? ""));
@@ -488,6 +489,9 @@ export async function listThreads(userId: string, opts: ListOptions = {}): Promi
     case "sent":
       parts.push("in:sent");
       break;
+    case "drafts":
+      parts.push("in:draft");
+      break;
     case "starred":
       parts.push("is:starred");
       break;
@@ -506,12 +510,13 @@ export async function listThreads(userId: string, opts: ListOptions = {}): Promi
   }
   if (opts.mailbox) {
     const i = ids.find((x) => lc(x.email) === lc(opts.mailbox!));
-    if (i) parts.push(mailboxQuery(i, ids, view === "sent" && !search));
+    if (i) parts.push(mailboxQuery(i, ids, (view === "sent" || view === "drafts") && !search));
   }
   if (opts.unread) parts.push(unreadQuery(ids));
   const pageSize = Math.min(opts.pageSize ?? 25, 50);
-  const sent = view === "sent" && !search;
-  const ck = (id: string) => `${userId}|${id}|${sent ? "s" : "r"}`;
+  const drafts = view === "drafts" && !search;
+  const sent = (view === "sent" || drafts) && !search;
+  const ck = (id: string) => `${userId}|${id}|${drafts ? "d" : sent ? "s" : "r"}`;
   // status views are refined by the status of the latest message (a new reply makes a thread "new"
   // again) – those keep reading pages until the page is full, so the list never looks short
   const refine = search ? null : view === "new" ? "new" : view === "in_progress" || view === "waiting" ? view : null;
@@ -536,7 +541,7 @@ export async function listThreads(userId: string, opts: ListOptions = {}): Promi
     const fetched = await gmailBatch<GThread>(userId, missing.map((x) => `/threads/${x.id}?format=metadata&${meta}&fields=${fields}`));
     for (const th of fetched) {
       if (!th?.id) continue;
-      const summary = summarize(th, ids, labels, sent);
+      const summary = summarize(th, ids, labels, sent, drafts);
       remember(cache.summaries, ck(th.id), { hid: th.historyId ?? "", summary }, 4000);
     }
     let got = items.map((x) => cache.summaries.get(ck(x.id))?.summary).filter((x): x is ThreadSummary => !!x);
@@ -694,7 +699,9 @@ export async function getThread(userId: string, threadId: string, opts: { markRe
     ? gmail<{ historyId?: string }>(userId, `/threads/${threadId}/modify`, { body: { removeLabelIds: ["UNREAD"] } }).catch(() => null)
     : Promise.resolve(null);
   const [ids, labels, th] = await Promise.all([listIdentities(userId), statusLabelIds(userId), gmail<GThread>(userId, `/threads/${threadId}?format=full`)]);
-  const raw = (th.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
+  const real = (th.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
+  // a thread that is only a draft (from Koncepty) shows the draft instead of nothing
+  const raw = real.length ? real : (th.messages ?? []);
   const [messages, readRes] = await Promise.all([Promise.all(raw.map((m) => parseMessage(userId, m, ids))), read]);
   const all = new Set(raw.flatMap((m) => m.labelIds ?? []));
   if (readRes) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -80,7 +80,7 @@ import {
 const lc = (s: string) => s.trim().toLowerCase();
 
 const STATUS_VIEWS: EmailView[] = ["open", "new", "in_progress", "waiting", "resolved"];
-const FOLDER_VIEWS: EmailView[] = ["sent", "important", "starred", "all", "spam", "trash"];
+const FOLDER_VIEWS: EmailView[] = ["sent", "drafts", "important", "starred", "all", "spam", "trash"];
 
 type InboxTab = EmailCategory | "all";
 const INBOX_TABS: InboxTab[] = ["all", ...CATEGORIES];
@@ -619,30 +619,24 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
           {/* views: workflow statuses | folders */}
           <div className="no-scrollbar -mx-4 flex items-center gap-1 overflow-x-auto px-4 pb-2 md:mx-0 md:flex-wrap md:px-0">
             {STATUS_VIEWS.map((v) => (
-              <ViewTab key={v} active={!searching && view === v} onClick={() => (setView(v), clearSearch())}>
-                {VIEW_LABEL[v]}
-              </ViewTab>
+              <Fragment key={v}>
+                <ViewTab active={!searching && view === v && !unreadOnly} onClick={() => (setView(v), setUnreadOnly(false), clearSearch())}>
+                  {VIEW_LABEL[v]}
+                </ViewTab>
+                {/* Nepřečtené = the inbox with only unread mail, right next to Doručené */}
+                {v === "open" && (
+                  <ViewTab active={!searching && view === "open" && unreadOnly} onClick={() => (setView("open"), setUnreadOnly(true), clearSearch())}>
+                    Nepřečtené
+                  </ViewTab>
+                )}
+              </Fragment>
             ))}
             <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line-strong" />
             {FOLDER_VIEWS.map((v) => (
-              <ViewTab key={v} active={!searching && view === v} onClick={() => (setView(v), clearSearch())}>
+              <ViewTab key={v} active={!searching && view === v} onClick={() => (setView(v), setUnreadOnly(false), clearSearch())}>
                 {VIEW_LABEL[v]}
               </ViewTab>
             ))}
-            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line-strong" />
-            <button
-              type="button"
-              aria-pressed={unreadOnly}
-              onClick={() => setUnreadOnly((v) => !v)}
-              title="Zobrazit jen nepřečtené"
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1 text-sm font-medium transition-colors",
-                unreadOnly ? "border-fg bg-fg text-inverse" : "border-line text-muted hover:text-fg",
-              )}
-            >
-              <span className={cn("h-2 w-2 rounded-full", unreadOnly ? "bg-inverse" : "bg-fg")} aria-hidden />
-              Nepřečtené
-            </button>
           </div>
           {/* inbox categories, as the tabs in Gmail */}
           {inbox && (

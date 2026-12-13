@@ -28,7 +28,7 @@ export const STATUS_GMAIL_LABEL: Record<Exclude<EmailStatus, "new">, string> = {
   resolved: "AIO/Vyřešeno",
 };
 
-export const VIEWS = ["open", "new", "in_progress", "waiting", "resolved", "sent", "starred", "important", "all", "spam", "trash"] as const;
+export const VIEWS = ["open", "new", "in_progress", "waiting", "resolved", "sent", "drafts", "starred", "important", "all", "spam", "trash"] as const;
 export type EmailView = (typeof VIEWS)[number];
 
 export const VIEW_LABEL: Record<EmailView, string> = {
@@ -38,6 +38,7 @@ export const VIEW_LABEL: Record<EmailView, string> = {
   waiting: "Čeká",
   resolved: "Vyřešené",
   sent: "Odeslané",
+  drafts: "Koncepty",
   starred: "S hvězdičkou",
   important: "Důležité",
   all: "Vše",
