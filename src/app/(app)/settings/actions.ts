@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db, t } from "@/db";
-import { requireUser, sha256 } from "@/lib/auth";
+import { forgetUser, requireUser, sha256 } from "@/lib/auth";
 import { supabaseServer } from "@/lib/supabase";
 import { AI_PROVIDERS, AI_PROVIDER_COOKIE, providerConfigured, type AiProvider } from "@/lib/ai";
 import { str, toNum, type ActionResult } from "@/lib/utils";
@@ -27,6 +27,7 @@ export async function setAiProvider(provider: AiProvider) {
 export async function updateAccount(_: ActionResult | undefined, form: FormData): Promise<ActionResult> {
   const user = await requireUser();
   await db.update(t.users).set({ name: str(form.get("name")) }).where(eq(t.users.id, user.id));
+  forgetUser(user.email);
   const stagnation = toNum(form.get("stagnationSessions"));
   const rest = toNum(form.get("defaultRestSeconds"));
   await db

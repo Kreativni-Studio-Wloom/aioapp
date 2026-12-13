@@ -6,18 +6,22 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   Archive,
   ArrowLeft,
+  Bookmark,
   Check,
   CheckCircle2,
   ChevronDown,
   Circle,
   Clock,
+  CornerUpLeft,
   Forward,
   Hourglass,
   Image as ImageIcon,
   Inbox,
+  Info,
   Lock,
   Mail,
   MailOpen,
+  MessagesSquare,
   MoreHorizontal,
   Paperclip,
   PenSquare,
@@ -27,39 +31,64 @@ import {
   Search,
   Settings2,
   Star,
+  Tag,
   Trash2,
   AlertTriangle,
-  Download,
   Undo2,
+  Users,
+  ShieldAlert,
 } from "lucide-react";
 import { Button, Empty, LinkButton } from "@/components/ui";
 import { Spinner } from "@/components/ui/client";
 import { cn } from "@/lib/utils";
-import { STATUS_LABEL, VIEW_LABEL, type EmailMessage, type EmailStatus, type EmailView, type MailboxInfo, type ThreadDetail, type ThreadSummary } from "@/lib/email/types";
+import {
+  CATEGORIES,
+  CATEGORY_LABEL,
+  INBOX_VIEWS,
+  STATUS_LABEL,
+  VIEW_LABEL,
+  type EmailCategory,
+  type EmailMessage,
+  type EmailStatus,
+  type EmailView,
+  type MailboxInfo,
+  type ThreadAction,
+  type ThreadDetail,
+  type ThreadSummary,
+} from "@/lib/email/types";
 import { Composer, clearDraft, type ComposeRequest, type SendPayload } from "./composer";
-import { MessageFrame, attachmentUrl, hasQuote, hasRemoteImages } from "./message-frame";
-import { SignaturesSheet } from "./signatures";
-
-type Meta = { configured: boolean; connected: boolean; account: string | null; mailboxes: MailboxInfo[] };
-
-async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { cache: "no-store", ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-  const j = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(j.error ?? `Chyba ${res.status}`);
-  return j;
-}
+import { MessageFrame, collapsibleQuote, hasRemoteImages } from "./message-frame";
+import { SignaturesSheet, defaultBoxLabel } from "./signatures";
+import { AttachmentList } from "./attachment-preview";
+import { SwipeRow, useSwipeSettings, type SwipeAction } from "./swipe";
+import {
+  api,
+  cachedDetail,
+  clearMailCache,
+  fetchDetail,
+  listKey,
+  patchCachedThread,
+  prefetchDetail,
+  readList,
+  readMeta,
+  storeDetail,
+  writeList,
+  writeMeta,
+  type Meta,
+} from "./mail-cache";
 
 const lc = (s: string) => s.trim().toLowerCase();
 
-const VIEW_ORDER: EmailView[] = ["open", "new", "in_progress", "waiting", "resolved", "sent", "starred", "all", "trash"];
+const STATUS_VIEWS: EmailView[] = ["open", "new", "in_progress", "waiting", "resolved"];
+const FOLDER_VIEWS: EmailView[] = ["sent", "important", "starred", "all", "spam", "trash"];
+
+const CATEGORY_ICON: Record<EmailCategory, typeof Inbox> = { primary: Inbox, promotions: Tag, social: Users, updates: Info, forums: MessagesSquare };
 
 export const STATUS_ICON: Record<EmailStatus, typeof Circle> = { new: Circle, in_progress: Clock, waiting: Hourglass, resolved: CheckCircle2 };
 
 function boxLabel(email: string, boxes: MailboxInfo[]) {
   const b = boxes.find((x) => lc(x.email) === lc(email));
-  if (b?.isPrimary) return "Gmail";
-  const domain = email.split("@")[1] ?? email;
-  return domain.split(".").slice(0, -1).join(".") || domain;
+  return b?.label || defaultBoxLabel(b ?? { email });
 }
 
 function listDate(iso: string) {
@@ -73,7 +102,8 @@ function listDate(iso: string) {
   return d.toLocaleDateString("cs-CZ", d.getFullYear() === now.getFullYear() ? { day: "numeric", month: "numeric" } : { day: "numeric", month: "numeric", year: "2-digit" });
 }
 const fullDate = (iso: string) => new Date(iso).toLocaleString("cs-CZ", { weekday: "short", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
-const fmtSize = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toLocaleString("cs-CZ", { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1024))} kB`);
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /* ───────────────────────────── root ───────────────────────────── */
 
@@ -84,6 +114,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   const [metaError, setMetaError] = useState<string | null>(null);
   const [mailbox, setMailbox] = useState<string | null>(null);
   const [view, setView] = useState<EmailView>("open");
+  const [category, setCategory] = useState<EmailCategory>("primary");
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
@@ -92,94 +123,114 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   const [listError, setListError] = useState<string | null>(null);
   const [detail, setDetail] = useState<ThreadDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [compose, setCompose] = useState<ComposeRequest | null>(null);
   const [sigOpen, setSigOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: () => void; error?: boolean } | null>(
     notice.error ? { text: notice.error, error: true } : notice.connected ? { text: `Gmail ${notice.connected} je připojený.` } : null,
   );
-  const [contacts, setContacts] = useState<string[]>(() => {
-    try {
-      return typeof window === "undefined" ? [] : (JSON.parse(localStorage.getItem("aio-mail-contacts") ?? "[]") as string[]);
-    } catch {
-      return [];
-    }
-  });
+  const [contacts, setContacts] = useState<string[]>([]);
+  const swipe = useSwipeSettings();
   const searchRef = useRef<HTMLInputElement>(null);
   const reqId = useRef(0);
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
+
+  const inbox = INBOX_VIEWS.includes(view);
+  const key = listKey(view, inbox ? category : null, mailbox, query);
+  const keyRef = useRef(key);
+  keyRef.current = key;
 
   const select = useCallback((id: string | null) => {
     const path = window.location.pathname;
     const url = id ? `${path}?t=${encodeURIComponent(id)}` : path;
-    if (id && selected) window.history.replaceState(null, "", url);
+    if (id && new URLSearchParams(window.location.search).get("t")) window.history.replaceState(null, "", url);
     else window.history.pushState(null, "", url);
-  }, [selected]);
+  }, []);
 
   const loadMeta = useCallback(async () => {
     try {
-      setMeta(await api<Meta>("/api/email/mailboxes"));
+      const m = await api<Meta>("/api/email/mailboxes");
+      setMeta(m);
+      writeMeta(m);
       setMetaError(null);
     } catch (e) {
-      setMetaError(e instanceof Error ? e.message : String(e));
+      setMetaError((cur) => (readMeta() ? cur : errText(e)));
     }
   }, []);
+
+  // unread counts change with every action: refresh them once things calm down
+  const metaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleMeta = useCallback(() => {
+    if (metaTimer.current) clearTimeout(metaTimer.current);
+    metaTimer.current = setTimeout(loadMeta, 1500);
+  }, [loadMeta]);
 
   const loadThreads = useCallback(
     async (append = false) => {
       const id = ++reqId.current;
+      const k = keyRef.current;
       setLoading(true);
       setListError(null);
       try {
         const p = new URLSearchParams({ view });
+        if (inbox) p.set("category", category);
         if (mailbox) p.set("mailbox", mailbox);
         if (query) p.set("q", query);
         if (append && next) p.set("pageToken", next);
         const r = await api<{ threads: ThreadSummary[]; nextPageToken: string | null }>(`/api/email/threads?${p}`);
-        if (id !== reqId.current) return;
-        setThreads((cur) => (append ? [...cur, ...r.threads.filter((x) => !cur.some((c) => c.id === x.id))] : r.threads));
+        if (id !== reqId.current || k !== keyRef.current) return;
+        const merged = append ? [...threadsRef.current, ...r.threads.filter((x) => !threadsRef.current.some((c) => c.id === x.id))] : r.threads;
+        setThreads(merged);
         setNext(r.nextPageToken);
+        writeList(k, { at: Date.now(), threads: merged, next: r.nextPageToken });
         setContacts((c) => [...new Set([...c, ...r.threads.map((x) => x.from.email).filter((e) => e.includes("@"))])]);
+        // warm up the top of the list so opening it is instant
+        if (!append && document.visibilityState === "visible") {
+          setTimeout(() => r.threads.slice(0, 4).forEach(prefetchDetail), 500);
+        }
       } catch (e) {
-        if (id === reqId.current) setListError(e instanceof Error ? e.message : String(e));
+        if (id !== reqId.current) return;
+        const status = (e as { status?: number }).status;
+        if (status === 409) loadMeta(); // not connected – the meta call shows the connect card
+        else setListError(errText(e));
       } finally {
         if (id === reqId.current) setLoading(false);
       }
     },
-    [view, mailbox, query, next],
+    [view, inbox, category, mailbox, query, next, loadMeta],
   );
 
-  const loadDetail = useCallback(async (id: string, markRead = true) => {
-    setDetailLoading(true);
-    try {
-      const d = await api<ThreadDetail>(`/api/email/threads/${encodeURIComponent(id)}?markRead=${markRead ? 1 : 0}`);
-      setDetail(d);
-      setThreads((ts) => ts.map((t) => (t.id === id ? { ...t, unread: false } : t)));
-      const addrs = d.messages.flatMap((m) => [m.from, ...m.to, ...m.cc]).map((a) => a.email);
-      setContacts((c) => [...new Set([...c, ...addrs.filter((e) => e.includes("@") && !e.includes(":"))])]);
-    } catch (e) {
-      setToast({ text: e instanceof Error ? e.message : String(e), error: true });
-    } finally {
-      setDetailLoading(false);
-    }
-  }, []);
-
+  // first paint from the local cache, then fresh data (the list doesn't wait for the mailboxes)
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- async fetch, state is set after it resolves
+    const m = readMeta();
+     
+    if (m) setMeta(m);
+    try {
+      setContacts(JSON.parse(localStorage.getItem("aio-mail-contacts") ?? "[]") as string[]);
+    } catch {}
     loadMeta();
   }, [loadMeta]);
+
   useEffect(() => {
+    if (!contacts.length) return;
     try {
       localStorage.setItem("aio-mail-contacts", JSON.stringify(contacts.slice(-500)));
     } catch {}
   }, [contacts]);
 
-  // reload the list when the filters change
+  // switching mailbox / view / category / search: cached list at once, refresh in the background
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- async fetch
-    if (meta?.connected) loadThreads(false);
+    const c = readList(key);
+     
+    setThreads(c?.threads ?? []);
+    setNext(c?.next ?? null);
+    setListError(null);
+    if (meta?.connected !== false) loadThreads(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [meta?.connected, view, mailbox, query]);
+  }, [key, meta?.connected]);
 
-  // refresh every minute while visible
+  // refresh while visible (cheap: the server answers from its cache unless Gmail has news)
   useEffect(() => {
     if (!meta?.connected) return;
     const tick = () => {
@@ -188,7 +239,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         loadMeta();
       }
     };
-    const t = setInterval(tick, 60_000);
+    const t = setInterval(tick, 45_000);
     document.addEventListener("visibilitychange", tick);
     return () => {
       clearInterval(t);
@@ -196,10 +247,43 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
     };
   }, [meta?.connected, loadThreads, loadMeta]);
 
+  // open a thread: cached version immediately, fresh one (and "read") in the background
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- async fetch
-    if (selected && meta?.connected) loadDetail(selected);
-  }, [selected, meta?.connected, loadDetail]);
+    if (!selected || meta?.connected === false) return;
+    let alive = true;
+    const sum = threadsRef.current.find((t) => t.id === selected);
+    const c = cachedDetail(selected);
+     
+    setDetail(c ?? null);
+    setDetailError(null);
+    const current = !!c && !!sum && c.historyId === sum.historyId;
+    const unread = sum ? sum.unread : true;
+    if (current && unread) {
+      api(`/api/email/threads/${encodeURIComponent(selected)}`, { method: "POST", body: JSON.stringify({ action: "read" }) }).catch(() => {});
+      const d = { ...c, messages: c.messages.map((m) => ({ ...m, unread: false })) };
+      storeDetail(d);
+      setDetail(d);
+    } else if (!current) {
+      setDetailLoading(true);
+      fetchDetail(selected, { historyId: sum?.historyId, markRead: unread })
+        .then((d) => {
+          if (!alive) return;
+          setDetail(d);
+          const addrs = d.messages.flatMap((m) => [m.from, ...m.to, ...m.cc]).map((a) => a.email);
+          setContacts((cur) => [...new Set([...cur, ...addrs.filter((e) => e.includes("@") && !e.includes(":"))])]);
+        })
+        .catch((e) => alive && (c ? setToast({ text: errText(e), error: true }) : setDetailError(errText(e))))
+        .finally(() => alive && setDetailLoading(false));
+    }
+    if (unread && sum) {
+      setThreads((ts) => ts.map((t) => (t.id === selected ? { ...t, unread: false } : t)));
+      patchCachedThread(selected, { unread: false });
+      scheduleMeta();
+    }
+    return () => {
+      alive = false;
+    };
+  }, [selected, meta?.connected, scheduleMeta]);
 
   useEffect(() => {
     if (!toast) return;
@@ -209,12 +293,20 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
 
   /* actions */
 
-  const patchThread = (id: string, p: Partial<ThreadSummary>) => setThreads((ts) => ts.map((t) => (t.id === id ? { ...t, ...p } : t)));
+  const patchThread = (id: string, p: Partial<ThreadSummary>) => {
+    setThreads((ts) => ts.map((t) => (t.id === id ? { ...t, ...p } : t)));
+    patchCachedThread(id, p);
+  };
+  const dropThread = (id: string) => {
+    setThreads((ts) => ts.filter((t) => t.id !== id));
+    patchCachedThread(id, null);
+  };
 
   const setStatus = async (id: string, status: EmailStatus) => {
     const prev = threads.find((t) => t.id === id);
     patchThread(id, { status, newReply: false, inInbox: status !== "resolved" });
     if (detail?.id === id) setDetail({ ...detail, status, newReply: false, inInbox: status !== "resolved" });
+    if ((view === "open" || view === "new") && status === "resolved") dropThread(id);
     try {
       await api(`/api/email/threads/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ status }) });
       setToast({
@@ -223,39 +315,60 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
           ? () => {
               setToast(null);
               setStatus(id, prev.newReply ? "new" : prev.status);
+              if (!threadsRef.current.some((t) => t.id === id)) loadThreads(false);
             }
           : undefined,
       });
-      if ((view === "open" || view === "new") && status === "resolved") setThreads((ts) => ts.filter((t) => t.id !== id));
-      loadMeta();
+      scheduleMeta();
     } catch (e) {
-      setToast({ text: e instanceof Error ? e.message : String(e), error: true });
+      setToast({ text: errText(e), error: true });
       loadThreads(false);
     }
   };
 
-  const act = async (id: string, action: string, label: string) => {
+  const REMOVES: ThreadAction[] = ["archive", "trash", "spam", "notspam"];
+  const UNDO: Partial<Record<ThreadAction, [ThreadAction, string]>> = {
+    trash: ["untrash", "Obnoveno z koše"],
+    archive: ["inbox", "Vráceno do doručených"],
+    spam: ["notspam", "Vráceno do doručených"],
+  };
+
+  const act = async (id: string, action: ThreadAction, label: string) => {
+    // optimistic: the list changes at once, the request follows
+    if (action === "star" || action === "unstar") patchThread(id, { starred: action === "star" });
+    if (action === "important" || action === "unimportant") {
+      patchThread(id, { important: action === "important" });
+      if (view === "important" && action === "unimportant") dropThread(id);
+    }
+    if (action === "read" || action === "unread") patchThread(id, { unread: action === "unread" });
+    if (detail?.id === id) {
+      if (action === "star" || action === "unstar") setDetail({ ...detail, starred: action === "star" });
+      if (action === "important" || action === "unimportant") setDetail({ ...detail, important: action === "important" });
+    }
+    if (REMOVES.includes(action)) {
+      dropThread(id);
+      if (detail?.id === id) select(null);
+    }
+    if (action === "unread" && selected === id) select(null);
     try {
       await api(`/api/email/threads/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ action }) });
-      if (action === "star" || action === "unstar") {
-        patchThread(id, { starred: action === "star" });
-        if (detail?.id === id) setDetail({ ...detail, starred: action === "star" });
-        return;
-      }
-      if (action === "unread") {
-        patchThread(id, { unread: true });
-        select(null);
-      }
-      if (["archive", "trash", "spam"].includes(action)) {
-        setThreads((ts) => ts.filter((t) => t.id !== id));
-        if (detail?.id === id) select(null);
-      }
-      if (action === "untrash" || action === "inbox") loadThreads(false);
-      setToast({ text: label, undo: action === "trash" ? () => (setToast(null), act(id, "untrash", "Obnoveno z koše")) : action === "archive" ? () => (setToast(null), act(id, "inbox", "Vráceno do doručených")) : undefined });
-      loadMeta();
+      if (action === "untrash" || action === "inbox" || action === "notspam") loadThreads(false);
+      const undo = UNDO[action];
+      if (label) setToast({ text: label, undo: undo ? () => (setToast(null), act(id, undo[0], undo[1])) : undefined });
+      scheduleMeta();
     } catch (e) {
-      setToast({ text: e instanceof Error ? e.message : String(e), error: true });
+      setToast({ text: errText(e), error: true });
+      loadThreads(false);
     }
+  };
+
+  const onSwipe = (t: ThreadSummary, a: SwipeAction) => {
+    if (a === "read") act(t.id, t.unread ? "read" : "unread", "");
+    if (a === "important") act(t.id, t.important ? "unimportant" : "important", t.important ? "Odebráno z důležitých" : "Označeno jako důležité");
+    if (a === "star") act(t.id, t.starred ? "unstar" : "star", "");
+    if (a === "archive") act(t.id, "archive", "Archivováno");
+    if (a === "trash") act(t.id, "trash", "Přesunuto do koše");
+    if (a === "resolve") setStatus(t.id, t.status === "resolved" ? "new" : "resolved");
   };
 
   /** Send with a 5 s undo window. On failure the composer reopens with the (locally saved) draft. */
@@ -269,10 +382,10 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         const r = await api<{ from: string; to: string[] }>("/api/email/send", { method: "POST", body: JSON.stringify(payload) });
         clearDraft(req);
         setToast({ text: `Odesláno z ${r.from} → ${r.to.join(", ")}` });
-        if (payload.threadId && detail?.id === payload.threadId) loadDetail(payload.threadId, false);
+        if (payload.threadId && detail?.id === payload.threadId) fetchDetail(payload.threadId).then(setDetail).catch(() => {});
         loadThreads(false);
       } catch (e) {
-        setToast({ text: `Neodesláno: ${e instanceof Error ? e.message : String(e)}`, error: true });
+        setToast({ text: `Neodesláno: ${errText(e)}`, error: true });
         setCompose(req);
       }
     }, 5000);
@@ -289,8 +402,10 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
 
   const disconnect = async () => {
     await api("/api/email/disconnect", { method: "POST" }).catch(() => {});
+    clearMailCache();
     setSigOpen(false);
     select(null);
+    setThreads([]);
     loadMeta();
   };
 
@@ -316,6 +431,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
               s: () => act(th.id, th.starred ? "unstar" : "star", ""),
               "#": () => act(th.id, "trash", "Přesunuto do koše"),
               u: () => act(th.id, "unread", "Označeno jako nepřečtené"),
+              "!": () => act(th.id, "spam", "Nahlášeno jako spam"),
             }
           : {}),
       };
@@ -329,9 +445,23 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
     return () => document.removeEventListener("keydown", onKey);
   });
 
+  /* infinite scroll */
+  const sentinel = useRef<HTMLLIElement>(null);
+  const loadMore = useRef(() => {});
+  loadMore.current = () => {
+    if (next && !loading) loadThreads(true);
+  };
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el) return;
+    const io = new IntersectionObserver((es) => es.some((x) => x.isIntersecting) && loadMore.current(), { rootMargin: "400px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [next, threads.length]);
+
   /* render */
 
-  if (metaError) {
+  if (metaError && !meta) {
     return (
       <Shell>
         <Empty title="E-maily se nepodařilo načíst" action={<Button onClick={loadMeta}>Zkusit znovu</Button>}>
@@ -341,16 +471,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
       </Shell>
     );
   }
-  if (!meta) {
-    return (
-      <Shell>
-        <div className="flex justify-center py-20">
-          <Spinner />
-        </div>
-      </Shell>
-    );
-  }
-  if (!meta.connected) {
+  if (meta && !meta.connected) {
     return (
       <Shell>
         <ConnectCard configured={meta.configured} />
@@ -359,55 +480,87 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
     );
   }
 
-  const boxes = meta.mailboxes;
+  const boxes = meta?.mailboxes ?? [];
   const totalUnread = boxes.reduce((s, b) => s + b.unread, 0);
+  const showSkeleton = !threads.length && (loading || !meta) && !listError;
 
   return (
     <Shell
       actions={
         <>
-          <Button variant="ghost" size="icon" aria-label="Adresy a podpisy" title="Adresy a podpisy" onClick={() => setSigOpen(true)}>
+          <Button variant="ghost" size="icon" aria-label="Nastavení e-mailu" title="Nastavení e-mailu" onClick={() => setSigOpen(true)} disabled={!meta}>
             <Settings2 className="h-5 w-5" />
           </Button>
-          <Button onClick={() => setCompose({ mode: "new", defaultFrom: mailbox })} title="Nový e-mail (c)">
+          <Button onClick={() => setCompose({ mode: "new", defaultFrom: mailbox })} title="Nový e-mail (c)" disabled={!meta}>
             <PenSquare className="h-4 w-4" /> <span className="hidden sm:inline">Napsat</span>
           </Button>
         </>
       }
     >
-      <div className={cn("md:grid md:grid-cols-[minmax(320px,400px)_1fr] md:gap-6", selected && "max-md:[&>.mail-list]:hidden")}>
+      <div className={cn("md:grid md:grid-cols-[minmax(320px,420px)_1fr] md:gap-6", selected && "max-md:[&>.mail-list]:hidden")}>
         {/* ── list column ── */}
         <div className="mail-list min-w-0 md:sticky md:top-6 md:flex md:max-h-[calc(100dvh-3rem)] md:flex-col">
           {/* mailboxes */}
           <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-3 md:mx-0 md:flex-wrap md:px-0">
-            <Chip active={!mailbox} onClick={() => setMailbox(null)} count={totalUnread}>
-              Všechny schránky
-            </Chip>
-            {boxes.map((b) => (
-              <Chip key={b.email} active={mailbox === b.email} onClick={() => setMailbox(b.email)} count={b.unread} title={b.email}>
-                {boxLabel(b.email, boxes)}
-              </Chip>
-            ))}
+            {meta ? (
+              <>
+                <Chip active={!mailbox} onClick={() => setMailbox(null)} count={totalUnread}>
+                  Všechny schránky
+                </Chip>
+                {boxes.map((b) => (
+                  <Chip key={b.email} active={mailbox === b.email} onClick={() => setMailbox(b.email)} count={b.unread} title={b.email}>
+                    {boxLabel(b.email, boxes)}
+                  </Chip>
+                ))}
+              </>
+            ) : (
+              [128, 96, 104, 88].map((w, i) => <div key={i} className="h-9 shrink-0 animate-pulse rounded-full bg-card" style={{ width: w }} />)
+            )}
           </div>
-          {/* views */}
-          <div className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 pb-3 md:mx-0 md:flex-wrap md:px-0">
-            {VIEW_ORDER.map((v) => (
-              <button
-                key={v}
-                type="button"
-                onClick={() => setView(v)}
-                className={cn("shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", view === v ? "bg-fg text-inverse" : "text-muted hover:bg-card hover:text-fg")}
-              >
+          {/* views: workflow statuses | folders */}
+          <div className="no-scrollbar -mx-4 flex items-center gap-1 overflow-x-auto px-4 pb-2 md:mx-0 md:flex-wrap md:px-0">
+            {STATUS_VIEWS.map((v) => (
+              <ViewTab key={v} active={view === v} onClick={() => setView(v)}>
                 {VIEW_LABEL[v]}
-              </button>
+              </ViewTab>
+            ))}
+            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line-strong" />
+            {FOLDER_VIEWS.map((v) => (
+              <ViewTab key={v} active={view === v} onClick={() => setView(v)}>
+                {VIEW_LABEL[v]}
+              </ViewTab>
             ))}
           </div>
+          {/* inbox categories, as the tabs in Gmail */}
+          {inbox && (
+            <div className="no-scrollbar -mx-4 mb-2 flex overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0" role="tablist" aria-label="Kategorie">
+              {CATEGORIES.map((c) => {
+                const Icon = CATEGORY_ICON[c];
+                const on = category === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setCategory(c)}
+                    className={cn("relative flex h-10 shrink-0 items-center gap-1.5 px-3 text-sm font-medium transition-colors", on ? "text-fg" : "text-muted hover:text-fg")}
+                  >
+                    <Icon className="h-4 w-4" strokeWidth={on ? 2.2 : 1.8} />
+                    {CATEGORY_LABEL[c]}
+                    {on && <motion.span layoutId="mail-cat" className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-fg" transition={{ type: "spring", damping: 32, stiffness: 420 }} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           {/* search */}
           <form
-            className="relative mb-3"
+            className="relative mb-2 mt-1"
             onSubmit={(e) => {
               e.preventDefault();
               setQuery(q.trim());
+              searchRef.current?.blur();
             }}
           >
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
@@ -420,31 +573,49 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
               }}
               placeholder="Hledat (od:, předmět, text…)"
               enterKeyHint="search"
-              className="h-11 w-full rounded-xl border border-line bg-bg-elev pl-9 pr-10 text-[15px] outline-none focus:border-fg/40 md:h-10 md:text-sm"
+              type="search"
+              className="h-11 w-full rounded-xl border border-line bg-bg-elev pl-9 pr-10 outline-none focus:border-fg/40 md:h-10"
             />
-            <button type="button" onClick={() => loadThreads(false)} aria-label="Obnovit" title="Obnovit" className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:text-fg">
+            <button type="button" onClick={() => (loadThreads(false), loadMeta())} aria-label="Obnovit" title="Obnovit" className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-muted hover:text-fg">
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             </button>
           </form>
+          {/* activity indicator: the cached list is shown while the fresh one loads */}
+          <div className="relative mb-2 h-0.5 overflow-hidden rounded-full" aria-hidden>
+            {loading && threads.length > 0 && <div className="mail-progress absolute inset-y-0 w-1/3 rounded-full bg-fg/50" />}
+          </div>
 
           <div className="no-scrollbar min-h-0 md:-mx-2 md:flex-1 md:overflow-y-auto md:px-2">
-            {listError ? (
+            {listError && !threads.length ? (
               <Empty title="Seznam se nenačetl" action={<Button size="sm" onClick={() => loadThreads(false)}>Zkusit znovu</Button>}>
                 {listError}
               </Empty>
-            ) : !threads.length && loading ? (
+            ) : showSkeleton ? (
               <ListSkeleton />
             ) : !threads.length ? (
-              <Empty title={query ? "Nic nenalezeno" : view === "open" ? "Vše vyřízeno" : "Žádné e-maily"}>{view === "open" && !query ? "Ve vybraných schránkách nic nečeká." : undefined}</Empty>
+              <Empty title={query ? "Nic nenalezeno" : view === "open" ? "Vše vyřízeno" : view === "spam" ? "Spam je prázdný" : "Žádné e-maily"}>
+                {view === "open" && !query ? (category === "primary" ? "Ve vybraných schránkách nic nečeká." : `V kategorii ${CATEGORY_LABEL[category]} nic není.`) : undefined}
+              </Empty>
             ) : (
-              <ul className="flex flex-col gap-1 pb-4">
+              <ul className="flex flex-col gap-1.5 pb-4">
+                {listError && <li className="rounded-xl border border-line-strong px-3 py-2 text-sm text-muted">Nepodařilo se obnovit: {listError}</li>}
                 <AnimatePresence initial={false}>
                   {threads.map((t) => (
-                    <ThreadRow key={t.id} t={t} boxes={boxes} active={t.id === selected} onOpen={() => select(t.id)} onStatus={(s) => setStatus(t.id, s)} />
+                    <ThreadRow
+                      key={t.id}
+                      t={t}
+                      boxes={boxes}
+                      showBoxes={!mailbox}
+                      active={t.id === selected}
+                      swipe={swipe}
+                      onSwipe={(a) => onSwipe(t, a)}
+                      onOpen={() => select(t.id)}
+                      onStatus={(s) => setStatus(t.id, s)}
+                    />
                   ))}
                 </AnimatePresence>
                 {next && (
-                  <li className="pt-2">
+                  <li ref={sentinel} className="pt-2">
                     <Button variant="secondary" className="w-full" onClick={() => loadThreads(true)} disabled={loading}>
                       {loading ? "Načítám…" : "Načíst další"}
                     </Button>
@@ -469,10 +640,17 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
                 onAction={(a, l) => act(detail.id, a, l)}
                 onCompose={setCompose}
               />
-            ) : (
-              <div className="flex justify-center py-20">
-                <Spinner />
+            ) : detailError ? (
+              <div>
+                <button type="button" onClick={() => select(null)} aria-label="Zpět na seznam" className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl text-fg hover:bg-card md:hidden">
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
+                <Empty title="E-mail se nenačetl" action={<Button size="sm" onClick={() => (setDetailError(null), fetchDetail(selected).then(setDetail).catch((e) => setDetailError(errText(e))))}>Zkusit znovu</Button>}>
+                  {detailError}
+                </Empty>
               </div>
+            ) : (
+              <ReaderSkeleton onBack={() => select(null)} />
             )
           ) : (
             <div className="hidden h-[60dvh] flex-col items-center justify-center rounded-3xl border border-dashed border-line-strong text-center text-sm text-muted md:flex">
@@ -484,8 +662,12 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         </div>
       </div>
 
-      <Composer request={compose} identities={boxes} contacts={contacts} onClose={() => setCompose(null)} onSend={(p) => compose && send(p, compose)} />
-      <SignaturesSheet open={sigOpen} onClose={() => setSigOpen(false)} identities={boxes} account={meta.account} onSaved={loadMeta} onDisconnect={disconnect} />
+      {meta && (
+        <>
+          <Composer request={compose} identities={boxes} contacts={contacts} onClose={() => setCompose(null)} onSend={(p) => compose && send(p, compose)} />
+          <SignaturesSheet open={sigOpen} onClose={() => setSigOpen(false)} identities={boxes} account={meta.account} onSaved={loadMeta} onDisconnect={disconnect} />
+        </>
+      )}
       <Toast toast={toast} onClose={() => setToast(null)} />
     </Shell>
   );
@@ -520,12 +702,67 @@ function Chip({ active, onClick, count, children, title }: { active: boolean; on
   );
 }
 
+function ViewTab({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn("shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors", active ? "bg-fg text-inverse" : "text-muted hover:bg-card hover:text-fg")}
+    >
+      {children}
+    </button>
+  );
+}
+
 function ListSkeleton() {
   return (
-    <div className="flex flex-col gap-1">
+    <div role="status" aria-busy="true" aria-label="Načítám e-maily" className="flex animate-pulse flex-col gap-1.5">
       {Array.from({ length: 8 }, (_, i) => (
-        <div key={i} className="h-[76px] animate-pulse rounded-2xl bg-card" />
+        <div key={i} className="flex gap-3 rounded-2xl border border-line px-3 py-3">
+          <div className="w-2 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-3">
+              <div className={cn("h-3.5 rounded bg-card", i % 3 === 0 ? "w-2/5" : i % 3 === 1 ? "w-1/3" : "w-1/2")} />
+              <div className="h-3 w-10 rounded bg-card" />
+            </div>
+            <div className={cn("mt-2 h-3.5 rounded bg-card", i % 2 ? "w-3/4" : "w-2/3")} />
+            <div className="mt-2 h-3 w-11/12 rounded bg-card" />
+            <div className="mt-2.5 h-[18px] w-20 rounded-md bg-card" />
+          </div>
+        </div>
       ))}
+    </div>
+  );
+}
+
+function ReaderSkeleton({ onBack }: { onBack: () => void }) {
+  return (
+    <div>
+      <div className="mb-3 flex items-center md:hidden">
+        <button type="button" onClick={onBack} aria-label="Zpět na seznam" className="flex h-10 w-10 items-center justify-center rounded-xl text-fg hover:bg-card">
+          <ArrowLeft className="h-5 w-5" />
+        </button>
+      </div>
+      <div role="status" aria-busy="true" aria-label="Načítám e-mail" className="animate-pulse">
+        <div className="h-7 w-3/4 rounded-lg bg-card" />
+        <div className="mt-3 h-5 w-24 rounded-md bg-card" />
+        <div className="mt-4 h-10 w-full max-w-md rounded-xl bg-card" />
+        <div className="mt-3 h-9 w-full rounded-xl bg-card" />
+        <div className="mt-4 rounded-2xl border border-line p-4">
+          <div className="flex items-center gap-3">
+            <div className="h-9 w-9 rounded-full bg-card" />
+            <div className="flex-1">
+              <div className="h-3.5 w-40 rounded bg-card" />
+              <div className="mt-2 h-3 w-56 rounded bg-card" />
+            </div>
+          </div>
+          <div className="mt-4 space-y-2.5">
+            {["w-full", "w-11/12", "w-full", "w-4/5", "w-2/3", "w-full", "w-1/2"].map((w, i) => (
+              <div key={i} className={cn("h-3 rounded bg-card", w)} />
+            ))}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -541,63 +778,93 @@ function StatusDot({ status, newReply, className }: { status: EmailStatus; newRe
   );
 }
 
-function ThreadRow({ t, boxes, active, onOpen, onStatus }: { t: ThreadSummary; boxes: MailboxInfo[]; active: boolean; onOpen: () => void; onStatus: (s: EmailStatus) => void }) {
+function ThreadRow({
+  t,
+  boxes,
+  showBoxes,
+  active,
+  swipe,
+  onSwipe,
+  onOpen,
+  onStatus,
+}: {
+  t: ThreadSummary;
+  boxes: MailboxInfo[];
+  showBoxes: boolean;
+  active: boolean;
+  swipe: ReturnType<typeof useSwipeSettings>;
+  onSwipe: (a: SwipeAction) => void;
+  onOpen: () => void;
+  onStatus: (s: EmailStatus) => void;
+}) {
+  const hover = useRef<ReturnType<typeof setTimeout> | null>(null);
   return (
-    <motion.li layout="position" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.18 }}>
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={onOpen}
-        onKeyDown={(e) => e.key === "Enter" && onOpen()}
-        className={cn(
-          "group relative flex cursor-pointer gap-3 rounded-2xl px-3 py-3 transition-colors",
-          active ? "bg-card" : "hover:bg-card/60",
-        )}
-      >
-        <div className="flex w-2 shrink-0 justify-center pt-1.5">{t.unread && <span className="h-2 w-2 rounded-full bg-fg" aria-label="nepřečtené" />}</div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
-            <span className={cn("min-w-0 flex-1 truncate text-[15px] md:text-sm", t.unread ? "font-semibold text-fg" : "font-medium text-fg-soft")}>
-              {t.from.name ?? t.from.email}
-              {t.messageCount > 1 && <span className="num ml-1.5 text-xs font-normal text-muted">{t.messageCount}</span>}
-            </span>
-            <span className={cn("num shrink-0 text-xs", t.unread ? "text-fg" : "text-muted")}>{listDate(t.date)}</span>
-          </div>
-          <div className={cn("truncate text-sm", t.unread ? "font-medium text-fg" : "text-fg-soft")}>{t.subject}</div>
-          <div className="line-clamp-1 text-[13px] text-muted">{t.snippet}</div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {t.mailboxes.map((m) => (
-              <span key={m} className="rounded-md border border-line px-1.5 text-[11px] leading-[18px] text-fg-soft">
-                {boxLabel(m, boxes)}
-              </span>
-            ))}
-            {(t.status !== "new" || t.newReply) && (
-              <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 text-[11px] leading-[18px]", t.status === "resolved" ? "text-pos" : "bg-card text-fg-soft")}>
-                <StatusDot status={t.status} newReply={t.newReply} />
-                {t.newReply ? "Nová odpověď" : STATUS_LABEL[t.status]}
-              </span>
-            )}
-            {t.hasAttachments && <Paperclip className="h-3.5 w-3.5 text-muted" />}
-            {t.starred && <Star className="h-3.5 w-3.5 fill-current text-fg" />}
-          </div>
-        </div>
-        {/* quick resolve */}
-        <button
-          type="button"
-          title={t.status === "resolved" ? "Vrátit mezi otevřené" : "Vyřešeno (e)"}
-          aria-label={t.status === "resolved" ? "Vrátit mezi otevřené" : "Označit jako vyřešené"}
-          onClick={(e) => {
-            e.stopPropagation();
-            onStatus(t.status === "resolved" ? "new" : "resolved");
+    <motion.li layout="position" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, height: 0, marginTop: 0 }} transition={{ duration: 0.16 }}>
+      <SwipeRow thread={t} settings={swipe} onAction={onSwipe} className={cn("border", active ? "border-line-strong" : t.unread ? "border-line-strong" : "border-line")}>
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={onOpen}
+          onKeyDown={(e) => e.key === "Enter" && onOpen()}
+          onPointerDown={(e) => e.pointerType !== "mouse" && prefetchDetail(t)}
+          onPointerEnter={(e) => {
+            if (e.pointerType === "mouse") hover.current = setTimeout(() => prefetchDetail(t), 120);
           }}
-          className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-full border transition-colors",
-            t.status === "resolved" ? "border-pos text-pos" : "border-line text-subtle hover:border-fg hover:text-fg md:opacity-0 md:group-hover:opacity-100",
-          )}
+          onPointerLeave={() => hover.current && clearTimeout(hover.current)}
+          className={cn("group relative flex cursor-pointer select-none gap-3 px-3 py-3 transition-colors", active ? "bg-card" : t.unread ? "bg-bg-elev hover:bg-card" : "bg-bg hover:bg-card")}
         >
-          <Check className="h-4 w-4" strokeWidth={2.5} />
-        </button>
-      </div>
+          <div className="flex w-2 shrink-0 justify-center pt-1.5">{t.unread && <span className="h-2 w-2 rounded-full bg-fg" aria-label="nepřečtené" />}</div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline gap-2">
+              <span className={cn("min-w-0 flex-1 truncate text-[15px] md:text-sm", t.unread ? "font-semibold text-fg" : "font-medium text-fg-soft")}>
+                {t.from.name ?? t.from.email}
+                {t.messageCount > 1 && <span className="num ml-1.5 text-xs font-normal text-muted">{t.messageCount}</span>}
+              </span>
+              <span className={cn("num shrink-0 text-xs", t.unread ? "font-medium text-fg" : "text-muted")}>{listDate(t.date)}</span>
+            </div>
+            <div className={cn("truncate text-sm", t.unread ? "font-medium text-fg" : "text-fg-soft")}>{t.subject}</div>
+            <div className="line-clamp-1 text-[13px] text-muted">
+              {t.lastFromMe && !t.from.name?.startsWith("Komu:") && <CornerUpLeft className="mr-1 inline h-3 w-3 -translate-y-px" aria-label="Odpověděl jsi" />}
+              {t.snippet}
+            </div>
+            {(showBoxes || t.status !== "new" || t.newReply || t.hasAttachments || t.starred || t.important) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {showBoxes &&
+                  t.mailboxes.map((m) => (
+                    <span key={m} className="rounded-md border border-line px-1.5 text-[11px] leading-[18px] text-fg-soft">
+                      {boxLabel(m, boxes)}
+                    </span>
+                  ))}
+                {(t.status !== "new" || t.newReply) && (
+                  <span className={cn("inline-flex items-center gap-1 rounded-md px-1.5 text-[11px] leading-[18px]", t.status === "resolved" ? "text-pos" : "bg-card text-fg-soft")}>
+                    <StatusDot status={t.status} newReply={t.newReply} />
+                    {t.newReply ? "Nová odpověď" : STATUS_LABEL[t.status]}
+                  </span>
+                )}
+                {t.important && <Bookmark className="h-3.5 w-3.5 fill-current text-fg" aria-label="Důležité" />}
+                {t.hasAttachments && <Paperclip className="h-3.5 w-3.5 text-muted" aria-label="Přílohy" />}
+                {t.starred && <Star className="h-3.5 w-3.5 fill-current text-fg" aria-label="Hvězdička" />}
+              </div>
+            )}
+          </div>
+          {/* quick resolve (desktop hover, always on touch) */}
+          <button
+            type="button"
+            title={t.status === "resolved" ? "Vrátit mezi otevřené" : "Vyřešeno (e)"}
+            aria-label={t.status === "resolved" ? "Vrátit mezi otevřené" : "Označit jako vyřešené"}
+            onClick={(e) => {
+              e.stopPropagation();
+              onStatus(t.status === "resolved" ? "new" : "resolved");
+            }}
+            className={cn(
+              "flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-full border transition-colors",
+              t.status === "resolved" ? "border-pos text-pos" : "border-line text-subtle hover:border-fg hover:text-fg md:opacity-0 md:group-hover:opacity-100",
+            )}
+          >
+            <Check className="h-4 w-4" strokeWidth={2.5} />
+          </button>
+        </div>
+      </SwipeRow>
     </motion.li>
   );
 }
@@ -650,10 +917,11 @@ function Reader({
   loading: boolean;
   onBack: () => void;
   onStatus: (s: EmailStatus) => void;
-  onAction: (a: string, label: string) => void;
+  onAction: (a: ThreadAction, label: string) => void;
   onCompose: (r: ComposeRequest) => void;
 }) {
   const [more, setMore] = useState(false);
+  const spam = thread.messages.some((m) => m.labelIds.includes("SPAM"));
   const lastIdx = thread.messages.length - 1;
   // remounted per thread (key), so the initial set is enough
   const [open, setOpen] = useState<Set<string>>(() => new Set(thread.messages.filter((m, i) => i === lastIdx || m.unread).map((m) => m.id)));
@@ -668,7 +936,10 @@ function Reader({
           <ArrowLeft className="h-5 w-5" />
         </button>
         <div className="ml-auto flex items-center">
-          {loading && <Spinner />}
+          {loading && <Spinner className="mr-1" />}
+          <IconBtn title={thread.important ? "Není důležité" : "Označit jako důležité"} onClick={() => onAction(thread.important ? "unimportant" : "important", thread.important ? "Odebráno z důležitých" : "Označeno jako důležité")} active={thread.important}>
+            <Bookmark className={cn("h-5 w-5", thread.important && "fill-current")} />
+          </IconBtn>
           <IconBtn title={thread.starred ? "Odebrat hvězdičku (s)" : "Hvězdička (s)"} onClick={() => onAction(thread.starred ? "unstar" : "star", "")} active={thread.starred}>
             <Star className={cn("h-5 w-5", thread.starred && "fill-current")} />
           </IconBtn>
@@ -698,10 +969,16 @@ function Reader({
               <MoreHorizontal className="h-5 w-5" />
             </IconBtn>
             {more && (
-              <div className="absolute right-0 top-11 z-20 w-48 rounded-xl border border-line bg-bg-elev p-1 shadow-lg" onMouseLeave={() => setMore(false)}>
-                <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-card" onClick={() => (setMore(false), onAction("spam", "Nahlášeno jako spam"))}>
-                  Nahlásit spam
-                </button>
+              <div className="absolute right-0 top-11 z-20 w-52 rounded-xl border border-line bg-bg-elev p-1 shadow-lg" onMouseLeave={() => setMore(false)}>
+                {spam ? (
+                  <button type="button" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-card" onClick={() => (setMore(false), onAction("notspam", "Přesunuto do doručených"))}>
+                    <Inbox className="h-4 w-4" /> Není spam
+                  </button>
+                ) : (
+                  <button type="button" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-card" onClick={() => (setMore(false), onAction("spam", "Nahlášeno jako spam"))}>
+                    <ShieldAlert className="h-4 w-4" /> Nahlásit spam (!)
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -800,6 +1077,7 @@ function MessageCard({
   const [details, setDetails] = useState(false);
   const files = m.attachments.filter((a) => !a.inline);
   const remote = hasRemoteImages(m.html);
+  const [collapsible] = useState(() => collapsibleQuote(m.html));
   const name = m.fromMe ? `Já (${m.from.email})` : (m.from.name ?? m.from.email);
 
   return (
@@ -854,7 +1132,7 @@ function MessageCard({
                 Vždy zobrazovat od {m.from.email}
               </button>
             )}
-            {hasQuote(m.html) && (
+            {collapsible && (
               <button type="button" className="rounded-lg border border-line px-2 py-1 text-muted hover:text-fg" onClick={() => setQuote((v) => !v)}>
                 {quote ? "Skrýt citaci" : "Zobrazit citaci •••"}
               </button>
@@ -888,24 +1166,8 @@ function MessageCard({
               )}
             </dl>
           )}
-          <MessageFrame message={m} allowImages={images} showQuote={quote} />
-          {files.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {files.map((a) => (
-                <a
-                  key={a.id}
-                  href={attachmentUrl(m.id, a, /^(image\/|application\/pdf)/.test(a.mimeType))}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center gap-2 rounded-xl border border-line bg-card px-3 py-2 text-sm hover:border-line-strong"
-                >
-                  <Download className="h-4 w-4 text-muted" />
-                  <span className="max-w-[14rem] truncate">{a.filename}</span>
-                  <span className="text-xs text-muted">{fmtSize(a.size)}</span>
-                </a>
-              ))}
-            </div>
-          )}
+          <MessageFrame message={m} allowImages={images} showQuote={quote} collapsible={collapsible} />
+          {files.length > 0 && <AttachmentList messageId={m.id} files={files} />}
           {!last && (
             <div className="mt-3 flex gap-1">
               <Button size="sm" variant="ghost" onClick={() => onReply("reply")}>

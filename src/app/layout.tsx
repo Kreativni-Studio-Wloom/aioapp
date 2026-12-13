@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { cookies } from "next/headers";
 import { ServiceWorker } from "@/components/service-worker";
+import { NoZoom } from "@/components/no-zoom";
 import { splashStartupImages } from "@/lib/splash";
 import "./globals.css";
 
@@ -23,6 +24,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  // behave like an app, not a web page: no pinch / double-tap zoom, no zoom-in when a field is focused
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: dark)", color: "#000000" },
@@ -39,6 +43,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full">
         {children}
         <ServiceWorker />
+        <NoZoom />
       </body>
     </html>
   );

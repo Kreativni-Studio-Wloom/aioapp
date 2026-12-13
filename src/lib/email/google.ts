@@ -81,10 +81,15 @@ export async function connectAccount(userId: string, code: string, redirectUri: 
     accessExpiresAt: new Date(Date.now() + (tok.expires_in - 60) * 1000),
     scopes,
   };
+  // status labels are looked up again (another account may have other ids); own mailbox names stay
+  const prev = await getAccount(userId);
+  const names = prev && prev.googleEmail === profile.emailAddress ? prev.labelIds?.names : undefined;
+  const labelIds = names ? { names } : {};
   await db
     .insert(t.emailAccounts)
-    .values({ userId, ...values, labelIds: {} })
-    .onConflictDoUpdate({ target: t.emailAccounts.userId, set: { ...values, labelIds: {} } });
+    .values({ userId, ...values, labelIds })
+    .onConflictDoUpdate({ target: t.emailAccounts.userId, set: { ...values, labelIds } });
+  forgetToken(userId);
   return profile.emailAddress;
 }
 
@@ -97,6 +102,7 @@ export async function disconnectAccount(userId: string) {
     /* revoking is best effort; the row is deleted either way */
   }
   await db.delete(t.emailAccounts).where(eq(t.emailAccounts.userId, userId));
+  forgetToken(userId);
 }
 
 export async function getAccount(userId: string) {
@@ -104,20 +110,39 @@ export async function getAccount(userId: string) {
   return acc ?? null;
 }
 
+/* In-memory state per server instance: access tokens and the Gmail quota budget of each user. */
+const g = globalThis as unknown as {
+  __aioGmailTokens?: Map<string, { token: string; exp: number }>;
+  __aioGmailBudget?: Map<string, { tokens: number; at: number; coolUntil: number }>;
+};
+const tokens = (g.__aioGmailTokens ??= new Map());
+const budgets = (g.__aioGmailBudget ??= new Map());
+
+/** Drop the cached access token (after disconnecting or when Google rejects it). */
+export function forgetToken(userId: string) {
+  tokens.delete(userId);
+}
+
 async function accessToken(userId: string): Promise<string> {
+  // cached in memory: a list of 25 threads used to read the token row from the DB 26×
+  const hit = tokens.get(userId);
+  if (hit && hit.exp > Date.now()) return hit.token;
   const acc = await getAccount(userId);
   if (!acc) throw new EmailNotConnectedError();
-  if (acc.accessTokenEnc && acc.accessExpiresAt && acc.accessExpiresAt > new Date()) return decrypt(acc.accessTokenEnc);
+  if (acc.accessTokenEnc && acc.accessExpiresAt && acc.accessExpiresAt > new Date()) {
+    const token = decrypt(acc.accessTokenEnc);
+    tokens.set(userId, { token, exp: acc.accessExpiresAt.getTime() });
+    return token;
+  }
   let tok: TokenResponse;
   try {
     tok = await tokenRequest({ refresh_token: decrypt(acc.refreshTokenEnc), grant_type: "refresh_token" });
   } catch (e) {
     throw new EmailNotConnectedError(`Přístup ke Gmailu vypršel nebo byl zrušen – připoj Gmail znovu. (${e instanceof Error ? e.message : e})`);
   }
-  await db
-    .update(t.emailAccounts)
-    .set({ accessTokenEnc: encrypt(tok.access_token), accessExpiresAt: new Date(Date.now() + (tok.expires_in - 60) * 1000) })
-    .where(eq(t.emailAccounts.userId, userId));
+  const exp = new Date(Date.now() + (tok.expires_in - 60) * 1000);
+  await db.update(t.emailAccounts).set({ accessTokenEnc: encrypt(tok.access_token), accessExpiresAt: exp }).where(eq(t.emailAccounts.userId, userId));
+  tokens.set(userId, { token: tok.access_token, exp: exp.getTime() });
   return tok.access_token;
 }
 
@@ -130,12 +155,61 @@ export class GmailError extends Error {
   }
 }
 
+/* ───────────────────────────── quota ─────────────────────────────
+ * Gmail allows 15 000 quota units per user per minute (≈250/s). Calls cost units (list/get/modify
+ * 5–10, send 100). A token bucket per user keeps the app far below that: bursts up to BURST units
+ * go through at once, then calls are spread out at REFILL units/s. After a 429 every call of the
+ * user waits until the cool-down ends instead of hammering the API.
+ */
+const BURST = 600;
+const REFILL = 120; // units / s  (= 7 200 / min, under half of the limit)
+
+export function quotaCost(path: string, method: string) {
+  if (/\/messages\/send/.test(path)) return 100;
+  if (/^\/(profile|settings|labels)/.test(path)) return method === "GET" ? 1 : 5;
+  if (/\/attachments\//.test(path)) return 5;
+  if (/^\/messages\//.test(path)) return 5;
+  return 10; // threads.list / get / modify / trash
+}
+
+async function takeQuota(userId: string, units: number) {
+  for (;;) {
+    const now = Date.now();
+    const b = budgets.get(userId) ?? { tokens: BURST, at: now, coolUntil: 0 };
+    b.tokens = Math.min(BURST, b.tokens + ((now - b.at) / 1000) * REFILL);
+    b.at = now;
+    budgets.set(userId, b);
+    const wait = b.coolUntil > now ? b.coolUntil - now : b.tokens >= units ? 0 : ((units - b.tokens) / REFILL) * 1000;
+    if (wait <= 0) {
+      b.tokens -= units;
+      return;
+    }
+    await sleep(Math.min(wait, 5000));
+  }
+}
+
+function coolDown(userId: string, ms: number) {
+  const b = budgets.get(userId) ?? { tokens: 0, at: Date.now(), coolUntil: 0 };
+  b.coolUntil = Math.max(b.coolUntil, Date.now() + ms);
+  b.tokens = 0;
+  budgets.set(userId, b);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function retryDelay(res: Response | null, attempt: number) {
+  const ra = Number(res?.headers.get("retry-after"));
+  if (ra > 0) return Math.min(ra * 1000, 20_000);
+  return Math.min(1000 * 2 ** attempt, 8000) + Math.random() * 300;
+}
+
+const isRateLimit = (status: number, text: string) => status === 429 || (status === 403 && /rateLimitExceeded|userRateLimitExceeded|quota/i.test(text));
+
 /** Call the Gmail API. `path` is relative to users/me, e.g. "/threads?maxResults=20". */
 export async function gmail<T = unknown>(userId: string, path: string, init: { method?: string; body?: unknown; upload?: { contentType: string; body: string | Buffer } } = {}): Promise<T> {
-  const token = await accessToken(userId);
   const url = init.upload ? `${UPLOAD}${path}` : `${API}${path}`;
-  const headers: Record<string, string> = { authorization: `Bearer ${token}` };
   let body: BodyInit | undefined;
+  const headers: Record<string, string> = {};
   if (init.upload) {
     headers["content-type"] = init.upload.contentType;
     body = typeof init.upload.body === "string" ? init.upload.body : new Uint8Array(init.upload.body);
@@ -143,27 +217,98 @@ export async function gmail<T = unknown>(userId: string, path: string, init: { m
     headers["content-type"] = "application/json";
     body = JSON.stringify(init.body);
   }
+  const method = init.method ?? (body ? "POST" : "GET");
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, { method: init.method ?? (body ? "POST" : "GET"), headers, body, cache: "no-store" });
+    await takeQuota(userId, quotaCost(path, method));
+    const token = await accessToken(userId);
+    const res = await fetch(url, { method, headers: { ...headers, authorization: `Bearer ${token}` }, body, cache: "no-store" });
     if (res.status === 204) return undefined as T;
-    if ((res.status === 429 || res.status >= 500) && attempt < 2) {
-      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+    const text = await res.text();
+    if (res.ok) return (text ? JSON.parse(text) : undefined) as T;
+    if (isRateLimit(res.status, text) || res.status >= 500) {
+      const delay = retryDelay(res, attempt);
+      if (res.status !== 500) coolDown(userId, delay);
+      if (attempt < 3) {
+        await sleep(delay);
+        continue;
+      }
+    }
+    if (res.status === 401 && attempt === 0) {
+      forgetToken(userId); // expired early / revoked: one retry with a fresh token
+      await db.update(t.emailAccounts).set({ accessExpiresAt: new Date(0) }).where(eq(t.emailAccounts.userId, userId));
       continue;
     }
-    const text = await res.text();
-    if (!res.ok) {
-      let msg = text;
-      try {
-        msg = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text;
-      } catch {}
-      if (res.status === 401) throw new EmailNotConnectedError(`Gmail odmítl přístup – připoj Gmail znovu. (${msg})`);
-      throw new GmailError(res.status, `Gmail API ${res.status}: ${msg}`);
-    }
-    return (text ? JSON.parse(text) : undefined) as T;
+    let msg = text;
+    try {
+      msg = (JSON.parse(text) as { error?: { message?: string } }).error?.message ?? text;
+    } catch {}
+    if (res.status === 401) throw new EmailNotConnectedError(`Gmail odmítl přístup – připoj Gmail znovu. (${msg})`);
+    if (isRateLimit(res.status, text)) throw new GmailError(429, "Gmail je teď přetížený – zkus to prosím za chvíli znovu.");
+    throw new GmailError(res.status, `Gmail API ${res.status}: ${msg}`);
   }
 }
 
-/** Run async tasks with limited concurrency (Gmail allows ~250 quota units / s per user). */
+/**
+ * Several GET calls in one HTTP request (Gmail batch endpoint). Every call still costs its quota.
+ * Parts that fail with a rate limit are retried one by one through gmail(), so the result is the
+ * same as calling them separately – only much faster (one round trip instead of N).
+ */
+export async function gmailBatch<T>(userId: string, paths: string[]): Promise<T[]> {
+  if (!paths.length) return [];
+  if (paths.length === 1) return [await gmail<T>(userId, paths[0])];
+  const out = new Array<T>(paths.length);
+  const retry: number[] = [];
+  for (let start = 0; start < paths.length; start += 20) {
+    const chunk = paths.slice(start, start + 20);
+    await takeQuota(userId, chunk.reduce((s, p) => s + quotaCost(p, "GET"), 0));
+    const token = await accessToken(userId);
+    const boundary = `aio_batch_${Math.random().toString(36).slice(2)}`;
+    const body =
+      chunk.map((p, i) => `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <r${i}>\r\n\r\nGET /gmail/v1/users/me${p}\r\n`).join("\r\n") + `\r\n--${boundary}--\r\n`;
+    let res: Response;
+    try {
+      res = await fetch("https://gmail.googleapis.com/batch/gmail/v1", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": `multipart/mixed; boundary=${boundary}` },
+        body,
+        cache: "no-store",
+      });
+    } catch {
+      chunk.forEach((_p, i) => retry.push(start + i));
+      continue;
+    }
+    if (!res.ok) {
+      if (res.status === 401) forgetToken(userId);
+      if (isRateLimit(res.status, "")) coolDown(userId, retryDelay(res, 0));
+      chunk.forEach((_p, i) => retry.push(start + i));
+      continue;
+    }
+    const rb = /boundary=("?)([^";]+)\1/i.exec(res.headers.get("content-type") ?? "")?.[2];
+    const raw = await res.text();
+    const seen = new Set<number>();
+    for (const part of rb ? raw.split(`--${rb}`) : []) {
+      const id = /Content-ID:\s*<response-r(\d+)>/i.exec(part)?.[1];
+      if (id === undefined) continue;
+      const i = Number(id);
+      const status = Number(/HTTP\/[\d.]+ (\d{3})/.exec(part)?.[1] ?? 0);
+      const json = part.slice(part.indexOf("{"), part.lastIndexOf("}") + 1);
+      if (status === 200 && json) {
+        try {
+          out[start + i] = JSON.parse(json) as T;
+          seen.add(i);
+        } catch {}
+      } else if (status === 429 || status === 403) coolDown(userId, 1000);
+    }
+    chunk.forEach((_p, i) => !seen.has(i) && retry.push(start + i));
+  }
+  if (retry.length) {
+    const again = await pool(retry, 4, (i) => gmail<T>(userId, paths[i]));
+    retry.forEach((i, k) => (out[i] = again[k]));
+  }
+  return out;
+}
+
+/** Run async tasks with limited concurrency (Gmail also limits concurrent requests per user). */
 export async function pool<I, O>(items: I[], limit: number, fn: (item: I) => Promise<O>): Promise<O[]> {
   const out = new Array<O>(items.length);
   let next = 0;

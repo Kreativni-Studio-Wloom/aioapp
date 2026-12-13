@@ -19,14 +19,31 @@ export function registrationOpen() {
  * The app's user row for a Supabase identity. Created on first sign-in (with an empty profile),
  * unless registration is closed and the instance already has an owner.
  */
+/**
+ * Users already looked up, per server instance. Every page and API call resolves the user; keeping
+ * the row in memory for a few minutes saves a database round trip on each of them.
+ */
+const userCache = ((globalThis as unknown as { __aioUsers?: Map<string, { at: number; user: SessionUser }> }).__aioUsers ??= new Map());
+const USER_TTL = 5 * 60_000;
+
+/** Call after changing the user row (e.g. the name). */
+export function forgetUser(email: string) {
+  userCache.delete(email.trim().toLowerCase());
+}
+
 export async function ensureAppUser(email: string, name?: string | null): Promise<SessionUser | null> {
   const normalized = email.trim().toLowerCase();
+  const hit = userCache.get(normalized);
+  if (hit && Date.now() - hit.at < USER_TTL) return hit.user;
   const [row] = await db
     .select({ id: t.users.id, email: t.users.email, name: t.users.name })
     .from(t.users)
     .where(eq(sql`lower(${t.users.email})`, normalized))
     .limit(1);
-  if (row) return row;
+  if (row) {
+    userCache.set(normalized, { at: Date.now(), user: row });
+    return row;
+  }
   if (!registrationOpen()) {
     const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(t.users);
     if (count > 0) return null;

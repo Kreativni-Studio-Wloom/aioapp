@@ -556,8 +556,12 @@ export const emailAccounts = pgTable("email_accounts", {
   accessTokenEnc: text("access_token_enc"),
   accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
   scopes: text("scopes").notNull().default(""),
-  /** Gmail label ids of the AIO status labels, created on demand: { in_progress, waiting, resolved } */
-  labelIds: jsonb("label_ids").$type<Record<string, string>>().notNull().default({}),
+  /**
+   * Gmail label ids of the AIO status labels, created on demand: { in_progress, waiting, resolved },
+   * plus `names`: the user's own names of the mailboxes ({ "info@x.cz": "Ráj mazlíčků" }).
+   * Kept in this JSON column so no migration is needed.
+   */
+  labelIds: jsonb("label_ids").$type<{ in_progress?: string; waiting?: string; resolved?: string; names?: Record<string, string> }>().notNull().default({}),
   createdAt: createdAt(),
 });
 

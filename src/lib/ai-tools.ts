@@ -48,22 +48,23 @@ export const TOOLS: ToolDef[] = [
     module: "email",
     write: false,
     schema: z.object({}),
-    run: async (u) => (await email.listMailboxes(u)).map((m) => ({ email: m.email, name: m.name, primary: m.isPrimary, verified: m.verified, hasSignature: !!m.signature.trim(), unread: m.unread })),
+    run: async (u) => (await email.listMailboxes(u)).map((m) => ({ email: m.email, name: m.name, appLabel: m.label || undefined, primary: m.isPrimary, verified: m.verified, hasSignature: !!m.signature.trim(), unread: m.unread })),
   }),
   tool({
     name: "email_search_threads",
     description:
-      "List e-mail threads. view: open (inbox, default), new (no status yet / new reply), in_progress, waiting (waiting for the other side), resolved, sent, starred, all. mailbox: one of the user's addresses (from email_list_mailboxes) to filter by. query: Gmail search syntax (from:, subject:, after:YYYY/MM/DD, has:attachment, words). Returns id, subject, from, date, status, mailboxes, unread.",
+      "List e-mail threads. view: open (inbox, default), new (no status yet / new reply), in_progress, waiting (waiting for the other side), resolved, sent, starred, important, all (received mail), spam, trash. category (inbox views only): primary (main mail – default for humans), promotions, social, updates, forums. mailbox: one of the user's addresses (from email_list_mailboxes) to filter by. query: Gmail search syntax (from:, subject:, after:YYYY/MM/DD, has:attachment, words). Returns id, subject, from, date, status, mailboxes, unread.",
     module: "email",
     write: false,
     schema: z.object({
       view: z.enum(email.VIEWS).optional(),
+      category: z.enum(email.CATEGORIES).optional(),
       mailbox: z.string().optional(),
       query: z.string().optional(),
       pageToken: z.string().optional(),
     }),
     run: async (u, i) => {
-      const r = await email.listThreads(u, { view: i.view, mailbox: i.mailbox, q: i.query, pageToken: i.pageToken, pageSize: 20 });
+      const r = await email.listThreads(u, { view: i.view, category: i.category, mailbox: i.mailbox, q: i.query, pageToken: i.pageToken, pageSize: 20 });
       return {
         nextPageToken: r.nextPageToken,
         threads: r.threads.map((x) => ({ id: x.id, subject: x.subject, from: email.formatAddr(x.from), date: x.date, status: x.status, newReply: x.newReply, mailboxes: x.mailboxes, unread: x.unread, messages: x.messageCount, snippet: x.snippet })),

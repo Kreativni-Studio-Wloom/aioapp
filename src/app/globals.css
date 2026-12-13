@@ -284,10 +284,14 @@ body {
 }
 html { touch-action: manipulation; }
 
-/* inputs: 16px on mobile prevents iOS zoom on focus */
-input, select, textarea { font-size: 16px; }
+/* inputs: 16px on mobile prevents iOS zoom on focus (incl. the rich-text e-mail editor) */
+input, select, textarea, [contenteditable="true"] { font-size: 16px; }
 @media (min-width: 768px) {
-  input, select, textarea { font-size: 14px; }
+  input, select, textarea, [contenteditable="true"] { font-size: 14px; }
+}
+/* no text-selection loupe / callout when long-pressing UI on touch screens (text fields stay selectable) */
+@media (pointer: coarse) {
+  button, [role="button"], nav a { -webkit-user-select: none; user-select: none; }
 }
 
 input[type="number"]::-webkit-inner-spin-button,
@@ -317,6 +321,10 @@ input[type="datetime-local"]::-webkit-date-and-time-value { text-align: left; ma
 ::-webkit-scrollbar { display: none; width: 0; height: 0; background: transparent; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
+
+/* indeterminate activity bar (e-mail list refresh) */
+@keyframes mail-progress { from { left: -33%; } to { left: 100%; } }
+.mail-progress { animation: mail-progress 1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
 
 /* View transitions between routes */
 ::view-transition-old(root),

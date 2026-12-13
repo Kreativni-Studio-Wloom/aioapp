@@ -9,11 +9,12 @@
  */
 import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { db, t } from "@/db";
-import { gmail, getAccount, pool } from "./google";
+import { gmail, gmailBatch, getAccount, pool } from "./google";
 import { buildMime, htmlToText, type MimeAttachment } from "./mime";
 import {
   STATUS_GMAIL_LABEL,
   type Addr,
+  type EmailCategory,
   type AttachmentMeta,
   type EmailMessage,
   type EmailStatus,
@@ -23,6 +24,7 @@ import {
   type ReplyIdentity,
   type ThreadDetail,
   type ThreadPage,
+  type ThreadAction,
   type ThreadSummary,
 } from "./types";
 import * as mock from "./mock";
@@ -45,7 +47,7 @@ type GPart = {
   parts?: GPart[];
 };
 type GMessage = { id: string; threadId: string; labelIds?: string[]; snippet?: string; internalDate?: string; payload?: GPart; sizeEstimate?: number };
-type GThread = { id: string; messages?: GMessage[]; snippet?: string };
+type GThread = { id: string; historyId?: string; messages?: GMessage[]; snippet?: string };
 type GSendAs = {
   sendAsEmail: string;
   displayName?: string;
@@ -102,6 +104,49 @@ export function textToHtml(text: string) {
     .join("");
 }
 
+/* ───────────────────────────── caches ─────────────────────────────
+ * Per server instance, in memory. Everything is keyed by Gmail history ids, so a cached value is
+ * used only while Gmail says nothing has changed – it can't go stale, it only saves quota and time:
+ *  - account history id (GET /profile, 1 unit) tells whether anything in the mailbox changed;
+ *  - thread lists and unread counts are reused while it is the same;
+ *  - thread summaries / details are reused while the thread's own history id is the same.
+ */
+type Cache = {
+  profile: Map<string, { at: number; hid: Promise<string> }>;
+  lists: Map<string, { at: number; hid: string; page: ThreadPage }>;
+  counts: Map<string, { at: number; hid: string; boxes: MailboxInfo[] }>;
+  summaries: Map<string, { hid: string; summary: ThreadSummary }>;
+  details: Map<string, { hid: string; detail: ThreadDetail }>;
+  labels: Map<string, Record<StatusKey, string>>;
+};
+const gc = globalThis as unknown as { __aioMailCache?: Cache };
+const cache: Cache = (gc.__aioMailCache ??= { profile: new Map(), lists: new Map(), counts: new Map(), summaries: new Map(), details: new Map(), labels: new Map() });
+
+function remember<K, V>(map: Map<K, V>, key: K, value: V, max: number) {
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > max) map.delete(map.keys().next().value as K);
+}
+
+const LIST_TTL = 5 * 60_000; // safety net: a list is re-read at least this often even without a change
+
+/** History id of the whole account. Deduplicated for 2 s (the list and the counts ask at once). */
+function accountHistoryId(userId: string): Promise<string> {
+  const hit = cache.profile.get(userId);
+  if (hit && Date.now() - hit.at < 2000) return hit.hid;
+  const hid = gmail<{ historyId?: string }>(userId, "/profile").then((r) => r.historyId ?? "");
+  hid.catch(() => cache.profile.delete(userId));
+  cache.profile.set(userId, { at: Date.now(), hid });
+  return hid;
+}
+
+/** Forget cached lists/counts after the app changed something (the next read re-checks Gmail). */
+function invalidate(userId: string) {
+  cache.profile.delete(userId);
+  for (const k of [...cache.lists.keys()]) if (k.startsWith(`${userId}|`)) cache.lists.delete(k);
+  cache.counts.delete(userId);
+}
+
 /* ───────────────────────────── identities & signatures ───────────────────────────── */
 
 const identityCache = new Map<string, { at: number; list: Identity[] }>();
@@ -138,14 +183,51 @@ export async function updateSignature(userId: string, email: string, signatureHt
   identityCache.delete(userId);
 }
 
+/** The user's own names of the mailboxes (e-mail → name). */
+async function mailboxNames(userId: string): Promise<Record<string, string>> {
+  const acc = await getAccount(userId);
+  return acc?.labelIds?.names ?? {};
+}
+
+/** Rename a mailbox in the app (only the label shown here – not the sender name in Gmail). */
+export async function setMailboxName(userId: string, email: string, name: string) {
+  const label = name.trim().slice(0, 40);
+  if (isMock()) return mock.setName(email, label);
+  const acc = await getAccount(userId);
+  if (!acc) throw new Error("Gmail není připojený");
+  const ids = await listIdentities(userId);
+  const id = ids.find((i) => lc(i.email) === lc(email));
+  if (!id) throw new Error(`Adresa ${email} není mezi adresami Gmailu`);
+  const names = { ...(acc.labelIds?.names ?? {}) };
+  if (label) names[id.email] = label;
+  else delete names[id.email];
+  await db.update(t.emailAccounts).set({ labelIds: { ...acc.labelIds, names } }).where(eq(t.emailAccounts.userId, userId));
+  cache.counts.delete(userId);
+  return { ok: true, email: id.email, label };
+}
+
+/** Unread counts of the main inbox (like Gmail: the "Primary" tab only, no promotions etc.). */
 export async function listMailboxes(userId: string): Promise<MailboxInfo[]> {
   if (isMock()) return mock.mailboxes();
-  const ids = await listIdentities(userId);
-  return pool(ids, 4, async (i) => {
-    const q = `is:unread in:inbox ${mailboxQuery(i, ids)}`;
+  const [ids, names, hid] = await Promise.all([listIdentities(userId), mailboxNames(userId), accountHistoryId(userId).catch(() => "")]);
+  const hit = cache.counts.get(userId);
+  if (hit && hid && hit.hid === hid && Date.now() - hit.at < LIST_TTL) return hit.boxes.map((b) => ({ ...b, label: names[b.email] ?? "" }));
+  const boxes = await pool(ids, 4, async (i) => {
+    const q = `is:unread in:inbox ${categoryQuery("primary")} ${mailboxQuery(i, ids)}`;
     const r = await gmail<{ resultSizeEstimate?: number }>(userId, `/threads?maxResults=1&q=${encodeURIComponent(q)}`).catch(() => ({ resultSizeEstimate: 0 }));
-    return { ...i, unread: r.resultSizeEstimate ?? 0 };
+    return { ...i, unread: r.resultSizeEstimate ?? 0, label: names[i.email] ?? "" };
   });
+  if (hid) cache.counts.set(userId, { at: Date.now(), hid, boxes });
+  return boxes;
+}
+
+/**
+ * Gmail search for an inbox category. "Primary" is everything that is not in another category, so
+ * it also works for mail Gmail has not categorised (e.g. with the inbox tabs turned off).
+ */
+function categoryQuery(c: EmailCategory) {
+  if (c === "primary") return "-category:promotions -category:social -category:updates -category:forums";
+  return `category:${c}`;
 }
 
 /** Gmail query selecting mail of one mailbox. The primary address excludes mail of the aliases. */
@@ -163,10 +245,16 @@ function mailboxQuery(i: Identity, all: Identity[], sentOnly = false) {
 type StatusKey = Exclude<EmailStatus, "new">;
 
 async function statusLabelIds(userId: string): Promise<Record<StatusKey, string>> {
+  const hit = cache.labels.get(userId);
+  if (hit) return hit;
   const acc = await getAccount(userId);
-  const stored = (acc?.labelIds ?? {}) as Record<string, string>;
+  const stored = (acc?.labelIds ?? {}) as Record<string, unknown>;
   const keys = Object.keys(STATUS_GMAIL_LABEL) as StatusKey[];
-  if (keys.every((k) => stored[k])) return stored as Record<StatusKey, string>;
+  if (keys.every((k) => typeof stored[k] === "string")) {
+    const ids = Object.fromEntries(keys.map((k) => [k, stored[k] as string])) as Record<StatusKey, string>;
+    cache.labels.set(userId, ids);
+    return ids;
+  }
   const { labels = [] } = await gmail<{ labels?: { id: string; name: string }[] }>(userId, "/labels");
   const out: Record<string, string> = {};
   for (const k of keys) {
@@ -176,7 +264,8 @@ async function statusLabelIds(userId: string): Promise<Record<StatusKey, string>
       existing?.id ??
       (await gmail<{ id: string }>(userId, "/labels", { body: { name, labelListVisibility: "labelShow", messageListVisibility: "show" } })).id;
   }
-  await db.update(t.emailAccounts).set({ labelIds: out }).where(eq(t.emailAccounts.userId, userId));
+  await db.update(t.emailAccounts).set({ labelIds: { ...(acc?.labelIds ?? {}), ...out } }).where(eq(t.emailAccounts.userId, userId));
+  cache.labels.set(userId, out as Record<StatusKey, string>);
   return out as Record<StatusKey, string>;
 }
 
@@ -205,13 +294,13 @@ export async function setThreadStatus(userId: string, threadId: string, status: 
   const addLabelIds = status === "resolved" ? add : [...add, "INBOX"];
   const removeLabelIds = [...all.filter((l) => !add.includes(l)), ...(status === "resolved" ? ["INBOX"] : [])];
   await gmail(userId, `/threads/${threadId}/modify`, { body: { addLabelIds, removeLabelIds } });
+  invalidate(userId);
   return { ok: true, status };
 }
 
-export type ThreadAction = "read" | "unread" | "star" | "unstar" | "archive" | "inbox" | "trash" | "untrash" | "spam";
-
 export async function threadAction(userId: string, threadId: string, action: ThreadAction) {
   if (isMock()) return mock.action(threadId, action);
+  invalidate(userId);
   if (action === "trash" || action === "untrash") {
     await gmail(userId, `/threads/${threadId}/${action}`, { method: "POST" });
     return { ok: true };
@@ -229,7 +318,10 @@ export async function threadAction(userId: string, threadId: string, action: Thr
     unstar: { removeLabelIds: ["STARRED"] },
     archive: { removeLabelIds: ["INBOX"] },
     inbox: { addLabelIds: ["INBOX"] },
+    important: { addLabelIds: ["IMPORTANT"] },
+    unimportant: { removeLabelIds: ["IMPORTANT"] },
     spam: { addLabelIds: ["SPAM"], removeLabelIds: ["INBOX"] },
+    notspam: { addLabelIds: ["INBOX"], removeLabelIds: ["SPAM"] },
   };
   await gmail(userId, `/threads/${threadId}/modify`, { body: map[action] });
   return { ok: true };
@@ -255,14 +347,20 @@ function mailboxesOf(msgs: GMessage[], ids: Identity[]) {
   return aliases.length ? aliases : [...found];
 }
 
-function summarize(th: GThread, ids: Identity[], labels: Record<StatusKey, string>): ThreadSummary {
+/**
+ * `sent`: the list of sent mail – the row shows the latest message I sent ("Komu: …").
+ * Otherwise the row shows the latest message of the other party (sender, its text).
+ */
+function summarize(th: GThread, ids: Identity[], labels: Record<StatusKey, string>, sent = false): ThreadSummary {
   const msgs = (th.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
   const own = new Set(ids.map((i) => lc(i.email)));
   const last = msgs[msgs.length - 1] ?? th.messages?.[0];
-  const lastOther = [...msgs].reverse().find((m) => !own.has(lc(parseAddressList(header(m.payload, "From"))[0]?.email ?? "")));
-  const fromMsg = lastOther ?? last;
+  const isMine = (m: GMessage) => !!m.labelIds?.includes("SENT") || own.has(lc(parseAddressList(header(m.payload, "From"))[0]?.email ?? ""));
+  const lastOther = sent ? undefined : [...msgs].reverse().find((m) => !isMine(m));
+  const lastMine = [...msgs].reverse().find(isMine);
+  const fromMsg = lastOther ?? (sent ? (lastMine ?? last) : last);
   const fromMe = !lastOther;
-  const from = fromMe ? (parseAddressList(header(last?.payload, "To"))[0] ?? { email: "" }) : (parseAddressList(header(fromMsg?.payload, "From"))[0] ?? { email: "" });
+  const from = fromMe ? (parseAddressList(header(fromMsg?.payload, "To"))[0] ?? { email: "" }) : (parseAddressList(header(fromMsg?.payload, "From"))[0] ?? { email: "" });
   const people = new Set<string>();
   for (const m of msgs) {
     const f = parseAddressList(header(m.payload, "From"))[0];
@@ -272,13 +370,15 @@ function summarize(th: GThread, ids: Identity[], labels: Record<StatusKey, strin
   const { status, newReply } = statusOf(msgs, labels);
   return {
     id: th.id,
+    historyId: th.historyId ?? "",
     subject: header(msgs[0]?.payload, "Subject") || "(bez předmětu)",
-    snippet: decodeEntities(last?.snippet ?? th.snippet ?? ""),
+    snippet: decodeEntities(fromMsg?.snippet ?? th.snippet ?? ""),
     from: fromMe ? { ...from, name: `Komu: ${from.name ?? from.email}` } : from,
     participants: [...people],
     date: new Date(Number(last?.internalDate ?? Date.now())).toISOString(),
     unread: allLabels.has("UNREAD"),
     starred: allLabels.has("STARRED"),
+    important: allLabels.has("IMPORTANT"),
     inInbox: allLabels.has("INBOX"),
     inTrash: allLabels.has("TRASH"),
     hasAttachments: msgs.some((m) => /multipart\/mixed/i.test(m.payload?.mimeType ?? "")),
@@ -300,19 +400,35 @@ function decodeEntities(s: string) {
     .replace(/&amp;/g, "&");
 }
 
-export async function listThreads(
-  userId: string,
-  opts: { view?: EmailView; mailbox?: string | null; q?: string | null; pageToken?: string | null; pageSize?: number } = {},
-): Promise<ThreadPage> {
+export type ListOptions = {
+  view?: EmailView;
+  category?: EmailCategory | null;
+  mailbox?: string | null;
+  q?: string | null;
+  pageToken?: string | null;
+  pageSize?: number;
+};
+
+export async function listThreads(userId: string, opts: ListOptions = {}): Promise<ThreadPage> {
   if (isMock()) return mock.listThreads(opts);
   const view = opts.view ?? "open";
+  const key = `${userId}|${view}|${opts.category ?? ""}|${lc(opts.mailbox ?? "")}|${opts.q?.trim() ?? ""}|${opts.pageToken ?? ""}|${opts.pageSize ?? 25}`;
+  const cached = cache.lists.get(key);
+  // nothing changed in the mailbox since the cached list → 1 quota unit instead of ~260
+  const hidP = accountHistoryId(userId).catch(() => "");
+  if (cached && Date.now() - cached.at < LIST_TTL) {
+    const hid = await hidP;
+    if (hid && hid === cached.hid) return cached.page;
+  }
   const [ids, labels] = await Promise.all([listIdentities(userId), statusLabelIds(userId)]);
   const parts: string[] = [];
   const labelIds: string[] = [];
   switch (view) {
     case "open":
     case "new":
-      parts.push("in:inbox");
+      // received mail only – a thread I started stays in "Odeslané" until someone answers
+      parts.push("in:inbox -in:sent");
+      if (opts.category) parts.push(categoryQuery(opts.category));
       break;
     case "in_progress":
     case "waiting":
@@ -325,10 +441,17 @@ export async function listThreads(
     case "starred":
       parts.push("is:starred");
       break;
+    case "important":
+      parts.push("is:important -in:sent");
+      break;
+    case "spam":
+      parts.push("in:spam");
+      break;
     case "trash":
       parts.push("in:trash");
       break;
     case "all":
+      parts.push("-in:sent -in:draft");
       break;
   }
   if (opts.mailbox) {
@@ -339,17 +462,33 @@ export async function listThreads(
   const p = new URLSearchParams({ maxResults: String(Math.min(opts.pageSize ?? 25, 50)) });
   if (parts.length) p.set("q", parts.join(" "));
   for (const l of labelIds) p.append("labelIds", l);
-  if (view === "trash") p.set("includeSpamTrash", "true");
+  if (view === "trash" || view === "spam") p.set("includeSpamTrash", "true");
   if (opts.pageToken) p.set("pageToken", opts.pageToken);
-  const list = await gmail<{ threads?: { id: string }[]; nextPageToken?: string; resultSizeEstimate?: number }>(userId, `/threads?${p}`);
+  const list = await gmail<{ threads?: { id: string; historyId?: string }[]; nextPageToken?: string; resultSizeEstimate?: number }>(userId, `/threads?${p}`);
+  const sent = view === "sent";
+  // only threads that changed since we last saw them are downloaded – in one batch request
+  const items = list.threads ?? [];
+  const ck = (id: string) => `${userId}|${id}|${sent ? "s" : "r"}`;
+  const missing = items.filter((x) => {
+    const c = cache.summaries.get(ck(x.id));
+    return !c || !x.historyId || c.hid !== x.historyId;
+  });
   const meta = META_HEADERS.map((h) => `metadataHeaders=${encodeURIComponent(h)}`).join("&");
-  const fields = encodeURIComponent("id,snippet,messages(id,threadId,labelIds,snippet,internalDate,payload(mimeType,headers))");
-  const threads = await pool(list.threads ?? [], 8, (x) => gmail<GThread>(userId, `/threads/${x.id}?format=metadata&${meta}&fields=${fields}`));
-  let out = threads.map((th) => summarize(th, ids, labels));
+  const fields = encodeURIComponent("id,historyId,snippet,messages(id,threadId,labelIds,snippet,internalDate,payload(mimeType,headers))");
+  const fetched = await gmailBatch<GThread>(userId, missing.map((x) => `/threads/${x.id}?format=metadata&${meta}&fields=${fields}`));
+  for (const th of fetched) {
+    if (!th?.id) continue;
+    const summary = summarize(th, ids, labels, sent);
+    remember(cache.summaries, ck(th.id), { hid: th.historyId ?? "", summary }, 4000);
+  }
+  let out = items.map((x) => cache.summaries.get(ck(x.id))?.summary).filter((x): x is ThreadSummary => !!x);
   // status views are refined by the status of the latest message (a new reply makes a thread "new" again)
   if (view === "new") out = out.filter((x) => x.status === "new");
   if (view === "in_progress" || view === "waiting") out = out.filter((x) => x.status === view);
-  return { threads: out, nextPageToken: list.nextPageToken ?? null, estimate: list.resultSizeEstimate ?? out.length };
+  const page = { threads: out, nextPageToken: list.nextPageToken ?? null, estimate: list.resultSizeEstimate ?? out.length };
+  const hid = await hidP;
+  if (hid) remember(cache.lists, key, { at: Date.now(), hid, page }, 300);
+  return page;
 }
 
 /* ───────────────────────────── thread detail ───────────────────────────── */
@@ -484,34 +623,62 @@ export function resolveReplyIdentity(messages: EmailMessage[], ids: Identity[]):
   return { email: null, reason: "Nepodařilo se zjistit, na kterou tvou adresu zpráva přišla – vyber adresu ručně.", candidates: [] };
 }
 
-export async function getThread(userId: string, threadId: string, opts: { markRead?: boolean } = {}): Promise<ThreadDetail> {
+export async function getThread(userId: string, threadId: string, opts: { markRead?: boolean; historyId?: string | null } = {}): Promise<ThreadDetail> {
   if (isMock()) return mock.getThread(threadId, opts.markRead);
+  const ck = `${userId}|${threadId}`;
+  const hit = cache.details.get(ck);
+  if (hit && opts.historyId && hit.hid === opts.historyId && !(opts.markRead && hit.detail.messages.some((m) => m.unread))) return hit.detail;
+  // marking as read runs alongside the download instead of after it
+  const read = opts.markRead
+    ? gmail<{ historyId?: string }>(userId, `/threads/${threadId}/modify`, { body: { removeLabelIds: ["UNREAD"] } }).catch(() => null)
+    : Promise.resolve(null);
   const [ids, labels, th] = await Promise.all([listIdentities(userId), statusLabelIds(userId), gmail<GThread>(userId, `/threads/${threadId}?format=full`)]);
   const raw = (th.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
-  const messages = await Promise.all(raw.map((m) => parseMessage(userId, m, ids)));
+  const [messages, readRes] = await Promise.all([Promise.all(raw.map((m) => parseMessage(userId, m, ids))), read]);
   const all = new Set(raw.flatMap((m) => m.labelIds ?? []));
-  if (opts.markRead && all.has("UNREAD")) {
-    await gmail(userId, `/threads/${threadId}/modify`, { body: { removeLabelIds: ["UNREAD"] } }).catch(() => {});
+  if (readRes) {
     for (const m of messages) m.unread = false;
+    invalidate(userId);
   }
   const { status, newReply } = statusOf(raw, labels);
-  return {
+  const detail: ThreadDetail = {
     id: th.id,
+    historyId: readRes?.historyId ?? th.historyId ?? "",
     subject: messages[0]?.subject || "(bez předmětu)",
     messages,
     status,
     newReply,
     starred: all.has("STARRED"),
+    important: all.has("IMPORTANT"),
     inInbox: all.has("INBOX"),
     inTrash: all.has("TRASH"),
     replyIdentity: resolveReplyIdentity(messages, ids),
   };
+  remember(cache.details, ck, { hid: detail.historyId, detail }, 150);
+  return detail;
 }
+
+/** Recently viewed attachments (thumbnail + preview + video range requests hit the same file). */
+const attCache = new Map<string, Buffer>();
+let attBytes = 0;
 
 export async function getAttachment(userId: string, messageId: string, attachmentId: string) {
   if (isMock()) return mock.attachment();
+  const k = `${userId}|${messageId}|${attachmentId}`;
+  const hit = attCache.get(k);
+  if (hit) return hit;
   const r = await gmail<{ data: string; size: number }>(userId, `/messages/${messageId}/attachments/${attachmentId}`);
-  return b64urlToBuf(r.data);
+  const buf = b64urlToBuf(r.data);
+  if (buf.length <= 15 * 1024 * 1024) {
+    attCache.set(k, buf);
+    attBytes += buf.length;
+    while (attBytes > 60 * 1024 * 1024 && attCache.size) {
+      const [first, b] = attCache.entries().next().value as [string, Buffer];
+      attCache.delete(first);
+      attBytes -= b.length;
+    }
+  }
+  return buf;
 }
 
 /* ───────────────────────────── composing ───────────────────────────── */
@@ -674,6 +841,7 @@ export async function sendEmail(userId: string, input: SendInput, outboxId?: str
   try {
     const sent = isMock() ? mock.send({ threadId, from: identity.email, to, subject: input.subject, html: input.html }) : await uploadSend(userId, raw, threadId);
     await db.update(t.emailOutbox).set({ status: "sent", sentAt: new Date(), gmailMessageId: sent.id }).where(eq(t.emailOutbox.id, log.id));
+    invalidate(userId);
     if (input.uploadIds?.length) {
       for (const uid of input.uploadIds) await db.delete(t.emailUploads).where(and(eq(t.emailUploads.id, uid), eq(t.emailUploads.userId, userId)));
     }

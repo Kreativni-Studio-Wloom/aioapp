@@ -28,23 +28,42 @@ export const STATUS_GMAIL_LABEL: Record<Exclude<EmailStatus, "new">, string> = {
   resolved: "AIO/Vyřešeno",
 };
 
-export const VIEWS = ["open", "new", "in_progress", "waiting", "resolved", "sent", "starred", "all", "trash"] as const;
+export const VIEWS = ["open", "new", "in_progress", "waiting", "resolved", "sent", "starred", "important", "all", "spam", "trash"] as const;
 export type EmailView = (typeof VIEWS)[number];
 
 export const VIEW_LABEL: Record<EmailView, string> = {
-  open: "Otevřené",
+  open: "Doručené",
   new: "Nové",
   in_progress: "V řešení",
   waiting: "Čeká",
   resolved: "Vyřešené",
   sent: "Odeslané",
   starred: "S hvězdičkou",
+  important: "Důležité",
   all: "Vše",
+  spam: "Spam",
   trash: "Koš",
 };
 
+/** Gmail inbox categories (tabs). Apply to the inbox views ("open", "new"). */
+export const CATEGORIES = ["primary", "promotions", "social", "updates", "forums"] as const;
+export type EmailCategory = (typeof CATEGORIES)[number];
+
+export const CATEGORY_LABEL: Record<EmailCategory, string> = {
+  primary: "Hlavní",
+  promotions: "Akce",
+  social: "Sociální sítě",
+  updates: "Aktualizace",
+  forums: "Fóra",
+};
+
+/** Views that list the inbox and are therefore split into categories. */
+export const INBOX_VIEWS: EmailView[] = ["open", "new"];
+
 export type ThreadSummary = {
   id: string;
+  /** changes with every change of the thread (new message, labels) – used as a cache key */
+  historyId: string;
   subject: string;
   snippet: string;
   from: Addr; // the other party of the latest message (or us for sent-only threads)
@@ -52,6 +71,7 @@ export type ThreadSummary = {
   date: string; // ISO of the latest message
   unread: boolean;
   starred: boolean;
+  important: boolean;
   inInbox: boolean;
   inTrash: boolean;
   hasAttachments: boolean;
@@ -91,11 +111,13 @@ export type ReplyIdentity = { email: string | null; reason: string; candidates: 
 
 export type ThreadDetail = {
   id: string;
+  historyId: string;
   subject: string;
   messages: EmailMessage[];
   status: EmailStatus;
   newReply: boolean;
   starred: boolean;
+  important: boolean;
   inInbox: boolean;
   inTrash: boolean;
   replyIdentity: ReplyIdentity;
@@ -103,4 +125,8 @@ export type ThreadDetail = {
 
 export type ThreadPage = { threads: ThreadSummary[]; nextPageToken: string | null; estimate: number };
 
-export type MailboxInfo = Identity & { unread: number };
+/** `label` is the user's own name of the mailbox shown in the app ("" = derived from the address). */
+export type MailboxInfo = Identity & { unread: number; label: string };
+
+export const THREAD_ACTIONS = ["read", "unread", "star", "unstar", "important", "unimportant", "archive", "inbox", "trash", "untrash", "spam", "notspam"] as const;
+export type ThreadAction = (typeof THREAD_ACTIONS)[number];

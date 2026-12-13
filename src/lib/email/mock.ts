@@ -2,11 +2,11 @@
  * In-memory fake mailbox for local development without Google credentials (EMAIL_MOCK=1, never in
  * production). Mirrors the shapes of the real service so the UI and tools can be exercised.
  */
-import type { EmailMessage, EmailStatus, EmailView, Identity, MailboxInfo, ThreadDetail, ThreadPage, ThreadSummary } from "./types";
+import type { EmailCategory, EmailMessage, EmailStatus, EmailView, Identity, MailboxInfo, ThreadDetail, ThreadPage, ThreadSummary } from "./types";
 import { resolveReplyIdentity } from "./service";
 
-type MockThread = { id: string; status: EmailStatus | null; starred: boolean; inbox: boolean; trash: boolean; messages: EmailMessage[] };
-type Store = { ids: Identity[]; threads: MockThread[]; seq: number };
+type MockThread = { id: string; status: EmailStatus | null; starred: boolean; inbox: boolean; trash: boolean; messages: EmailMessage[]; category?: EmailCategory; important?: boolean; spam?: boolean; rev?: number };
+type Store = { ids: Identity[]; threads: MockThread[]; seq: number; names?: Record<string, string> };
 
 const g = globalThis as unknown as { __aioMailMock?: Store };
 
@@ -180,7 +180,7 @@ function seed(): Store {
     },
   ];
   // mark stored status on all messages, as Gmail labels would be
-  return { ids, threads, seq: 100 };
+  return { ids, threads: [...threads, ...extras()], seq: 100 };
 }
 
 const store = () => (g.__aioMailMock ??= seed());
@@ -189,7 +189,62 @@ export const identities = () => store().ids;
 
 export function mailboxes(): MailboxInfo[] {
   const s = store();
-  return s.ids.map((i) => ({ ...i, unread: s.threads.filter((t) => t.inbox && t.messages.some((m) => m.unread) && boxes(t).includes(i.email)).length }));
+  return s.ids.map((i) => ({
+    ...i,
+    label: s.names?.[i.email] ?? "",
+    unread: s.threads.filter((t) => t.inbox && !t.spam && (t.category ?? "primary") === "primary" && t.messages.some((m) => m.unread) && boxes(t).includes(i.email)).length,
+  }));
+}
+
+export function setName(email: string, label: string) {
+  const s = store();
+  s.names ??= {};
+  if (label) s.names[email] = label;
+  else delete s.names[email];
+  return { ok: true, email, label };
+}
+
+/** Extra demo threads: newsletters / social / long HTML mail, so categories and layout can be tried out. */
+function extras(): MockThread[] {
+  const shop = (i: number, cat: EmailCategory, from: string, subject: string, h: number): MockThread => ({
+    id: `x${i}`,
+    status: null,
+    starred: false,
+    inbox: true,
+    trash: false,
+    category: cat,
+    messages: [
+      msg({
+        id: `xm${i}`,
+        threadId: `x${i}`,
+        from: { email: `news@${from.toLowerCase().replace(/\s+/g, "")}.cz`, name: from },
+        to: [{ email: "info@chachamatcha.cz" }],
+        date: ago(h),
+        subject,
+        text: `${subject} – podívejte se na novinky a akce tohoto týdne.`,
+        html: `<table width="640" style="width:640px;margin:0 auto;border-collapse:collapse;font-family:Arial"><tr><td style="background:#111;color:#fff;padding:24px;font-size:22px">${from}</td></tr><tr><td style="padding:24px"><h1>${subject}</h1><p>Široký newsletter (640 px) – v aplikaci se musí zmenšit na šířku obrazovky, nic se nesmí uříznout.</p><p>${"Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(12)}</p><p style="text-align:right">Konec zprávy ✓</p></td></tr></table>`,
+        unread: i % 2 === 0,
+        labelIds: ["INBOX", ...(i % 2 === 0 ? ["UNREAD"] : [])],
+      }),
+    ],
+  });
+  return [
+    shop(1, "promotions", "Rohlik", "Víkendové slevy až 40 %", 5),
+    shop(2, "promotions", "Alza", "Black Friday pokračuje", 26),
+    shop(3, "social", "LinkedIn", "Máte 3 nové kontakty", 8),
+    shop(4, "updates", "Zasilkovna", "Zásilka je na cestě", 3),
+    {
+      id: "x5",
+      status: null,
+      starred: false,
+      inbox: false,
+      trash: false,
+      spam: true,
+      messages: [
+        msg({ id: "xm5", threadId: "x5", from: { email: "win@lottery.example", name: "Výhra" }, to: [{ email: "info@drinknomu.cz" }], date: ago(12), subject: "Vyhrál jste iPhone!!!", text: "Klikněte zde.", labelIds: ["SPAM"] }),
+      ],
+    },
+  ];
 }
 
 export function updateSignature(email: string, html: string, name?: string) {
@@ -224,6 +279,7 @@ function summary(t: MockThread): ThreadSummary {
   const { status, newReply } = effective(t);
   return {
     id: t.id,
+    historyId: String(t.rev ?? 0),
     subject: t.messages[0].subject,
     snippet: last.snippet,
     from: other ? other.from : { email: last.to[0]?.email ?? "", name: `Komu: ${last.to[0]?.name ?? last.to[0]?.email}` },
@@ -231,6 +287,7 @@ function summary(t: MockThread): ThreadSummary {
     date: last.date,
     unread: t.messages.some((m) => m.unread),
     starred: t.starred,
+    important: !!t.important,
     inInbox: t.inbox,
     inTrash: t.trash,
     hasAttachments: t.messages.some((m) => m.attachments.some((a) => !a.inline)),
@@ -242,18 +299,27 @@ function summary(t: MockThread): ThreadSummary {
   };
 }
 
-export function listThreads(opts: { view?: EmailView; mailbox?: string | null; q?: string | null }): ThreadPage {
+export function listThreads(opts: { view?: EmailView; category?: EmailCategory | null; mailbox?: string | null; q?: string | null }): ThreadPage {
   const view = opts.view ?? "open";
   const q = opts.q?.trim().toLowerCase();
+  const inCat = (t: MockThread) => !opts.category || (t.category ?? "primary") === opts.category;
+  const received = (t: MockThread) => t.messages.some((m) => !m.fromMe);
   const list = store()
     .threads.filter((t) => (view === "trash" ? t.trash : !t.trash))
+    .filter((t) => (view === "spam" ? !!t.spam : !t.spam))
     .filter((t) => {
       const st = effective(t).status;
       switch (view) {
         case "open":
-          return t.inbox;
+          return t.inbox && received(t) && inCat(t);
         case "new":
-          return t.inbox && st === "new";
+          return t.inbox && received(t) && inCat(t) && st === "new";
+        case "important":
+          return !!t.important;
+        case "spam":
+          return true;
+        case "all":
+          return received(t);
         case "in_progress":
         case "waiting":
         case "resolved":
@@ -281,15 +347,20 @@ function find(id: string) {
 
 export function getThread(id: string, markRead?: boolean): ThreadDetail {
   const t = find(id);
-  if (markRead) for (const m of t.messages) m.unread = false;
+  if (markRead && t.messages.some((m) => m.unread)) {
+    for (const m of t.messages) m.unread = false;
+    t.rev = (t.rev ?? 0) + 1;
+  }
   const { status, newReply } = effective(t);
   return {
     id: t.id,
+    historyId: String(t.rev ?? 0),
     subject: t.messages[0].subject,
     messages: t.messages,
     status,
     newReply,
     starred: t.starred,
+    important: !!t.important,
     inInbox: t.inbox,
     inTrash: t.trash,
     replyIdentity: resolveReplyIdentity(t.messages, store().ids),
@@ -298,6 +369,7 @@ export function getThread(id: string, markRead?: boolean): ThreadDetail {
 
 export function setStatus(id: string, status: EmailStatus) {
   const t = find(id);
+  t.rev = (t.rev ?? 0) + 1;
   t.status = status === "new" ? null : status;
   t.inbox = status !== "resolved";
   for (const m of t.messages) m.labelIds = m.labelIds.filter((l) => l !== "NEW_AFTER_STATUS");
@@ -306,6 +378,14 @@ export function setStatus(id: string, status: EmailStatus) {
 
 export function action(id: string, a: string) {
   const t = find(id);
+  t.rev = (t.rev ?? 0) + 1;
+  if (a === "important") t.important = true;
+  if (a === "unimportant") t.important = false;
+  if (a === "spam") t.spam = true;
+  if (a === "notspam") {
+    t.spam = false;
+    t.inbox = true;
+  }
   if (a === "read") t.messages.forEach((m) => (m.unread = false));
   if (a === "unread") t.messages[t.messages.length - 1].unread = true;
   if (a === "star") t.starred = true;
