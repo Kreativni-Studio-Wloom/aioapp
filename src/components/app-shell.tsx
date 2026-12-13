@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { Home, Dumbbell, Apple, Wallet, LineChart, Sparkles, Settings, Target, Search, Eye, EyeOff, type LucideIcon } from "lucide-react";
+import { Home, Dumbbell, Apple, Wallet, LineChart, Sparkles, Settings, Target, Search, Eye, EyeOff, Mail, type LucideIcon } from "lucide-react";
 import { cn, isPrivateRoute } from "@/lib/utils";
 import { CommandPalette, OPEN_PALETTE_EVENT, setPrivacy, usePrivacy } from "@/components/command-palette";
 import { TabBar } from "@/components/tab-bar";
@@ -14,6 +14,7 @@ export const NAV: { href: string; label: string; icon: LucideIcon; mobile: boole
   { href: "/nutrition", label: "Výživa", icon: Apple, mobile: true },
   { href: "/income", label: "Příjmy", icon: Wallet, mobile: true },
   { href: "/portfolio", label: "Portfolio", icon: LineChart, mobile: true },
+  { href: "/email", label: "Emaily", icon: Mail, mobile: false },
   { href: "/goals", label: "Cíle", icon: Target, mobile: false },
   { href: "/ai", label: "AI asistent", icon: Sparkles, mobile: false },
   { href: "/settings", label: "Nastavení", icon: Settings, mobile: false },
@@ -24,6 +25,7 @@ function isActive(pathname: string, href: string) {
 }
 
 const TOP_LINKS = [
+  { href: "/email", label: "Emaily", icon: Mail },
   { href: "/goals", label: "Cíle", icon: Target },
   { href: "/ai", label: "AI asistent", icon: Sparkles },
   { href: "/settings", label: "Nastavení", icon: Settings },
@@ -114,7 +116,7 @@ export function AppShell({ children, userLabel }: { children: React.ReactNode; u
         </div>
       </header>
 
-      <main data-private={privateRoute || undefined} className={cn("mx-auto w-full max-w-5xl flex-1 px-4 pt-4 md:px-10 md:pt-10 md:pb-16", hideMobileNav ? "pb-safe" : "pb-nav")}>{children}</main>
+      <main data-private={privateRoute || undefined} className={cn("mx-auto w-full flex-1", pathname.startsWith("/email") ? "max-w-[1400px]" : "max-w-5xl", " px-4 pt-4 md:px-10 md:pt-10 md:pb-16", hideMobileNav ? "pb-safe" : "pb-nav")}>{children}</main>
 
       {/* Mobile floating Liquid Glass tab bar */}
       {!hideMobileNav && <TabBar pathname={pathname} items={NAV.filter((n) => n.mobile)} />}

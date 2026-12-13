@@ -8,6 +8,7 @@ export type WorkoutSummary = {
   weekVolumeKg: number;
   stagnating: { exerciseId: string; exerciseName: string; weightKg: number; sessions: number }[];
   latestWeightKg: number | null;
+  latestWeightDate: string | null;
 };
 
 export async function getWorkoutSummary(userId: string): Promise<WorkoutSummary> {
@@ -28,5 +29,6 @@ export async function getWorkoutSummary(userId: string): Promise<WorkoutSummary>
     weekVolumeKg: week.volumeKg,
     stagnating: stagnation.map((s) => ({ exerciseId: s.exerciseId, exerciseName: s.exerciseName, weightKg: s.weightKg, sessions: s.sessions })),
     latestWeightKg: weight?.weightKg ?? null,
+    latestWeightDate: weight?.date ?? null,
   };
 }

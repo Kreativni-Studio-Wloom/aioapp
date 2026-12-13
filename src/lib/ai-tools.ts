@@ -18,11 +18,12 @@ import { getNutritionSummary } from "@/lib/nutrition/summary";
 import { getIncomeSummary } from "@/lib/income/summary";
 import { getPortfolioSummary } from "@/lib/portfolio/summary";
 import { exportUserData } from "@/lib/export";
+import * as email from "@/lib/email/service";
 
 export type ToolDef<S extends z.ZodObject = z.ZodObject> = {
   name: string;
   description: string;
-  module: "general" | "workout" | "nutrition" | "income" | "portfolio";
+  module: "general" | "workout" | "nutrition" | "income" | "portfolio" | "email";
   write: boolean;
   schema: S;
   /** Human readable description of a write, shown on the approval card. */
@@ -38,6 +39,90 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe("YYYY-MM-DD");
 const mealType = z.enum(["breakfast", "lunch", "dinner", "snack"]);
 
 export const TOOLS: ToolDef[] = [
+
+  /* ── E-mail (Gmail with the user's business addresses as aliases) ── */
+  tool({
+    name: "email_list_mailboxes",
+    description:
+      "The user's e-mail addresses (Gmail account + business addresses sent through Gmail 'Send mail as'), their display names, whether a signature is set, and unread counts in the inbox.",
+    module: "email",
+    write: false,
+    schema: z.object({}),
+    run: async (u) => (await email.listMailboxes(u)).map((m) => ({ email: m.email, name: m.name, primary: m.isPrimary, verified: m.verified, hasSignature: !!m.signature.trim(), unread: m.unread })),
+  }),
+  tool({
+    name: "email_search_threads",
+    description:
+      "List e-mail threads. view: open (inbox, default), new (no status yet / new reply), in_progress, waiting (waiting for the other side), resolved, sent, starred, all. mailbox: one of the user's addresses (from email_list_mailboxes) to filter by. query: Gmail search syntax (from:, subject:, after:YYYY/MM/DD, has:attachment, words). Returns id, subject, from, date, status, mailboxes, unread.",
+    module: "email",
+    write: false,
+    schema: z.object({
+      view: z.enum(email.VIEWS).optional(),
+      mailbox: z.string().optional(),
+      query: z.string().optional(),
+      pageToken: z.string().optional(),
+    }),
+    run: async (u, i) => {
+      const r = await email.listThreads(u, { view: i.view, mailbox: i.mailbox, q: i.query, pageToken: i.pageToken, pageSize: 20 });
+      return {
+        nextPageToken: r.nextPageToken,
+        threads: r.threads.map((x) => ({ id: x.id, subject: x.subject, from: email.formatAddr(x.from), date: x.date, status: x.status, newReply: x.newReply, mailboxes: x.mailboxes, unread: x.unread, messages: x.messageCount, snippet: x.snippet })),
+      };
+    },
+  }),
+  tool({
+    name: "email_get_thread",
+    description:
+      "Read a whole e-mail thread (plain text of every message, newest last) before replying. Also returns replyFrom: the address a reply MUST be sent from, derived from where the mail was delivered (email null = ambiguous, then the user must reply by hand in the app).",
+    module: "email",
+    write: false,
+    schema: z.object({ threadId: z.string() }),
+    run: (u, i) => email.threadForAssistant(u, i.threadId),
+  }),
+  tool({
+    name: "email_prepare_reply",
+    description:
+      "Prepare (NOT send) a reply in an existing thread. Always read the thread with email_get_thread first. The sending address and its signature are chosen automatically from the thread – you cannot choose them; the original message is quoted below. body: plain text of the reply only (no greeting-less fragments, no signature – it is appended automatically). replyAll: include the other recipients. statusAfter: thread status after sending (default waiting). Returns a preview with draftId: show from, to, subject and the text to the user and send only after their explicit confirmation with email_send_prepared.",
+    module: "email",
+    write: false,
+    schema: z.object({
+      threadId: z.string(),
+      body: z.string().min(1).max(20000),
+      replyAll: z.boolean().optional(),
+      cc: z.array(z.string()).optional(),
+      statusAfter: z.enum(email.STATUSES).optional(),
+    }),
+    run: (u, i) => email.prepareReply(u, i),
+  }),
+  tool({
+    name: "email_prepare_new",
+    description:
+      "Prepare (NOT send) a brand-new e-mail outside any thread. from must be exactly one of the user's addresses from email_list_mailboxes – ask the user which one if they did not say it. The signature of that address is appended automatically. Returns a preview with draftId; send only after the user's explicit confirmation with email_send_prepared.",
+    module: "email",
+    write: false,
+    schema: z.object({ from: z.string(), to: z.array(z.string()).min(1), cc: z.array(z.string()).optional(), subject: z.string().min(1), body: z.string().min(1).max(20000) }),
+    run: (u, i) => email.prepareNew(u, i),
+  }),
+  tool({
+    name: "email_send_prepared",
+    description:
+      "Send an e-mail prepared by email_prepare_reply / email_prepare_new. Call ONLY after the user has seen the preview and explicitly confirmed sending it. Previews expire after 30 minutes; each can be sent once.",
+    module: "email",
+    write: true,
+    schema: z.object({ draftId: z.string().uuid(), from: z.string().describe("sending address shown in the preview"), to: z.string().describe("recipients shown in the preview"), subject: z.string() }),
+    summarize: (i) => `Odeslat e-mail z ${i.from} → ${i.to}: „${i.subject}“`,
+    run: (u, i) => email.sendPrepared(u, i.draftId, i.from),
+  }),
+  tool({
+    name: "email_set_status",
+    description: "Set the status of an e-mail thread: new, in_progress, waiting (waiting for the other side), resolved (also archives it; a new reply brings it back).",
+    module: "email",
+    write: true,
+    schema: z.object({ threadId: z.string(), status: z.enum(email.STATUSES), subject: z.string().optional() }),
+    summarize: (i) => `E-mail${i.subject ? ` „${i.subject}“` : ""} → ${email.STATUS_LABEL[i.status]}`,
+    run: (u, i) => email.setThreadStatus(u, i.threadId, i.status),
+  }),
+
   /* ── General ── */
   tool({
     name: "get_overview",

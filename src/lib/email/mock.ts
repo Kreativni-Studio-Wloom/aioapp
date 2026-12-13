@@ -1,0 +1,344 @@
+/**
+ * In-memory fake mailbox for local development without Google credentials (EMAIL_MOCK=1, never in
+ * production). Mirrors the shapes of the real service so the UI and tools can be exercised.
+ */
+import type { EmailMessage, EmailStatus, EmailView, Identity, MailboxInfo, ThreadDetail, ThreadPage, ThreadSummary } from "./types";
+import { resolveReplyIdentity } from "./service";
+
+type MockThread = { id: string; status: EmailStatus | null; starred: boolean; inbox: boolean; trash: boolean; messages: EmailMessage[] };
+type Store = { ids: Identity[]; threads: MockThread[]; seq: number };
+
+const g = globalThis as unknown as { __aioMailMock?: Store };
+
+const sig = (brand: string, web: string) =>
+  `<div style="font-family:Arial,sans-serif;font-size:13px;color:#333">S pozdravem<br><b>Adam Grigar</b><br>${brand}<br><a href="https://${web}">${web}</a></div>`;
+
+function msg(p: Partial<EmailMessage> & { id: string; threadId: string; from: EmailMessage["from"]; to: EmailMessage["to"]; date: string; subject: string; text: string }): EmailMessage {
+  return {
+    cc: [],
+    bcc: [],
+    replyTo: [],
+    deliveredTo: [],
+    snippet: p.text.slice(0, 120),
+    html: null,
+    attachments: [],
+    labelIds: [],
+    fromMe: false,
+    unread: false,
+    messageIdHeader: `<${p.id}@mock>`,
+    references: null,
+    mailbox: null,
+    ...p,
+  };
+}
+
+const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+
+function seed(): Store {
+  const ids: Identity[] = [
+    { email: "info@chachamatcha.cz", name: "Chacha Matcha", isPrimary: false, isDefault: false, signature: sig("Chacha Matcha", "chachamatcha.cz"), verified: true },
+    { email: "info@drinknomu.cz", name: "NOMU", isPrimary: false, isDefault: true, signature: sig("NOMU – matcha nápoje", "drinknomu.cz"), verified: true },
+    { email: "projekty@rajmazlicku.eu", name: "Ráj mazlíčků", isPrimary: false, isDefault: false, signature: sig("Ráj mazlíčků", "rajmazlicku.eu"), verified: true },
+    { email: "grigar.adam@gmail.com", name: "Adam Grigar", isPrimary: true, isDefault: false, signature: "Pěkný zbytek dne, Grigar.", verified: true },
+  ];
+  const me = (e: string) => ({ email: e, name: "Adam Grigar" });
+  const threads: MockThread[] = [
+    {
+      id: "t1",
+      status: null,
+      starred: false,
+      inbox: true,
+      trash: false,
+      messages: [
+        msg({
+          id: "m1",
+          threadId: "t1",
+          from: { email: "jana.novakova@seznam.cz", name: "Jana Nováková" },
+          to: [{ email: "info@drinknomu.cz" }],
+          deliveredTo: ["grigar.adam@gmail.com"],
+          date: ago(2),
+          subject: "Dotaz k objednávce #1042",
+          text: "Dobrý den,\n\nobjednávala jsem v pondělí matchu Ceremonial 30 g a zatím nepřišla. Můžete mi prosím poslat číslo zásilky?\n\nDěkuji, Jana",
+          unread: true,
+          labelIds: ["INBOX", "UNREAD"],
+        }),
+      ],
+    },
+    {
+      id: "t2",
+      status: "in_progress",
+      starred: true,
+      inbox: true,
+      trash: false,
+      messages: [
+        msg({
+          id: "m2",
+          threadId: "t2",
+          from: { email: "nakup@kavarna-u-mostu.cz", name: "Kavárna U Mostu" },
+          to: [{ email: "info@chachamatcha.cz" }],
+          date: ago(30),
+          subject: "Velkoobchodní ceník matchy",
+          text: "Dobrý den, měli bychom zájem o pravidelný odběr matchy pro kavárnu (cca 1 kg měsíčně). Pošlete nám prosím velkoobchodní ceník.",
+          labelIds: ["INBOX"],
+        }),
+        msg({
+          id: "m3",
+          threadId: "t2",
+          from: me("info@chachamatcha.cz"),
+          to: [{ email: "nakup@kavarna-u-mostu.cz", name: "Kavárna U Mostu" }],
+          date: ago(26),
+          subject: "Re: Velkoobchodní ceník matchy",
+          text: "Dobrý den, děkuji za zájem, ceník připravuji a pošlu do zítřka.",
+          fromMe: true,
+          mailbox: "info@chachamatcha.cz",
+          labelIds: ["SENT"],
+        }),
+        msg({
+          id: "m4",
+          threadId: "t2",
+          from: { email: "nakup@kavarna-u-mostu.cz", name: "Kavárna U Mostu" },
+          to: [{ email: "info@chachamatcha.cz" }],
+          date: ago(5),
+          subject: "Re: Velkoobchodní ceník matchy",
+          text: "Dobrý den, přikládám ještě naši poptávku i s množstvím. Díky!",
+          html: '<p>Dobrý den, přikládám ještě naši <b>poptávku</b> i s množstvím.</p><p>Díky!</p><img src="https://example.com/tracker.png" width="1" height="1">',
+          attachments: [{ id: "a1", filename: "poptavka.pdf", mimeType: "application/pdf", size: 48213, inline: false }],
+          unread: true,
+          labelIds: ["INBOX", "UNREAD"],
+        }),
+      ],
+    },
+    {
+      id: "t3",
+      status: "waiting",
+      starred: false,
+      inbox: true,
+      trash: false,
+      messages: [
+        msg({
+          id: "m5",
+          threadId: "t3",
+          from: { email: "anezka@vilgain.com", name: "Anežka H." },
+          to: [{ email: "undisclosed-recipients:;" }],
+          deliveredTo: ["projekty@rajmazlicku.eu", "grigar.adam@gmail.com"],
+          date: ago(50),
+          subject: "Spolupráce – nové produkty pro mazlíčky",
+          text: "Dobrý den, posíláme nabídku spolupráce na nové produkty.",
+          labelIds: ["INBOX"],
+        }),
+        msg({
+          id: "m6",
+          threadId: "t3",
+          from: me("projekty@rajmazlicku.eu"),
+          to: [{ email: "anezka@vilgain.com" }],
+          date: ago(40),
+          subject: "Re: Spolupráce – nové produkty pro mazlíčky",
+          text: "Dobrý den, děkuji, nabídku si projdu a ozvu se.",
+          fromMe: true,
+          mailbox: "projekty@rajmazlicku.eu",
+          labelIds: ["SENT"],
+        }),
+      ],
+    },
+    {
+      id: "t4",
+      status: null,
+      starred: false,
+      inbox: true,
+      trash: false,
+      messages: [
+        msg({
+          id: "m7",
+          threadId: "t4",
+          from: { email: "marketing@agentura.cz", name: "Agentura Brand" },
+          to: [{ email: "info@drinknomu.cz" }, { email: "info@chachamatcha.cz" }],
+          date: ago(8),
+          subject: "Nabídka focení produktů",
+          text: "Dobrý den, nabízíme produktové focení pro obě vaše značky.",
+          labelIds: ["INBOX"],
+        }),
+      ],
+    },
+    {
+      id: "t5",
+      status: "resolved",
+      starred: false,
+      inbox: false,
+      trash: false,
+      messages: [
+        msg({
+          id: "m8",
+          threadId: "t5",
+          from: { email: "obchod@ppl.cz", name: "PPL" },
+          to: [{ email: "info@drinknomu.cz" }],
+          date: ago(80),
+          subject: "Smlouva a přístupy",
+          text: "Dobrý den, zasíláme smlouvu k podpisu.",
+          labelIds: [],
+        }),
+      ],
+    },
+  ];
+  // mark stored status on all messages, as Gmail labels would be
+  return { ids, threads, seq: 100 };
+}
+
+const store = () => (g.__aioMailMock ??= seed());
+
+export const identities = () => store().ids;
+
+export function mailboxes(): MailboxInfo[] {
+  const s = store();
+  return s.ids.map((i) => ({ ...i, unread: s.threads.filter((t) => t.inbox && t.messages.some((m) => m.unread) && boxes(t).includes(i.email)).length }));
+}
+
+export function updateSignature(email: string, html: string, name?: string) {
+  const i = store().ids.find((x) => x.email === email);
+  if (!i) throw new Error("Neznámá adresa");
+  i.signature = html;
+  if (name !== undefined) i.name = name;
+}
+
+function boxes(t: MockThread) {
+  const ids = store().ids;
+  const set = new Set<string>();
+  for (const m of t.messages) {
+    for (const a of [...m.to, ...m.cc, m.from]) if (ids.some((i) => i.email === a.email)) set.add(a.email);
+    for (const d of m.deliveredTo) if (ids.some((i) => i.email === d)) set.add(d);
+  }
+  const aliases = [...set].filter((e) => !ids.find((i) => i.email === e)?.isPrimary);
+  return aliases.length ? aliases : [...set];
+}
+
+function effective(t: MockThread) {
+  const last = t.messages[t.messages.length - 1];
+  const stale = t.status && last && !last.fromMe && last.labelIds.includes("NEW_AFTER_STATUS");
+  if (t.status && !stale) return { status: t.status, newReply: false };
+  if (last?.fromMe) return { status: "waiting" as EmailStatus, newReply: false };
+  return { status: "new" as EmailStatus, newReply: !!stale };
+}
+
+function summary(t: MockThread): ThreadSummary {
+  const last = t.messages[t.messages.length - 1];
+  const other = [...t.messages].reverse().find((m) => !m.fromMe);
+  const { status, newReply } = effective(t);
+  return {
+    id: t.id,
+    subject: t.messages[0].subject,
+    snippet: last.snippet,
+    from: other ? other.from : { email: last.to[0]?.email ?? "", name: `Komu: ${last.to[0]?.name ?? last.to[0]?.email}` },
+    participants: [...new Set(t.messages.map((m) => (m.fromMe ? "já" : (m.from.name ?? m.from.email))))],
+    date: last.date,
+    unread: t.messages.some((m) => m.unread),
+    starred: t.starred,
+    inInbox: t.inbox,
+    inTrash: t.trash,
+    hasAttachments: t.messages.some((m) => m.attachments.some((a) => !a.inline)),
+    messageCount: t.messages.length,
+    mailboxes: boxes(t),
+    status,
+    newReply,
+    lastFromMe: last.fromMe,
+  };
+}
+
+export function listThreads(opts: { view?: EmailView; mailbox?: string | null; q?: string | null }): ThreadPage {
+  const view = opts.view ?? "open";
+  const q = opts.q?.trim().toLowerCase();
+  const list = store()
+    .threads.filter((t) => (view === "trash" ? t.trash : !t.trash))
+    .filter((t) => {
+      const st = effective(t).status;
+      switch (view) {
+        case "open":
+          return t.inbox;
+        case "new":
+          return t.inbox && st === "new";
+        case "in_progress":
+        case "waiting":
+        case "resolved":
+          return st === view;
+        case "sent":
+          return t.messages.some((m) => m.fromMe);
+        case "starred":
+          return t.starred;
+        default:
+          return true;
+      }
+    })
+    .filter((t) => !opts.mailbox || boxes(t).includes(opts.mailbox))
+    .filter((t) => !q || t.messages.some((m) => `${m.subject} ${m.text} ${m.from.email} ${m.from.name ?? ""}`.toLowerCase().includes(q)))
+    .map(summary)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return { threads: list, nextPageToken: null, estimate: list.length };
+}
+
+function find(id: string) {
+  const t = store().threads.find((x) => x.id === id);
+  if (!t) throw new Error("Vlákno nenalezeno");
+  return t;
+}
+
+export function getThread(id: string, markRead?: boolean): ThreadDetail {
+  const t = find(id);
+  if (markRead) for (const m of t.messages) m.unread = false;
+  const { status, newReply } = effective(t);
+  return {
+    id: t.id,
+    subject: t.messages[0].subject,
+    messages: t.messages,
+    status,
+    newReply,
+    starred: t.starred,
+    inInbox: t.inbox,
+    inTrash: t.trash,
+    replyIdentity: resolveReplyIdentity(t.messages, store().ids),
+  };
+}
+
+export function setStatus(id: string, status: EmailStatus) {
+  const t = find(id);
+  t.status = status === "new" ? null : status;
+  t.inbox = status !== "resolved";
+  for (const m of t.messages) m.labelIds = m.labelIds.filter((l) => l !== "NEW_AFTER_STATUS");
+  return { ok: true, status };
+}
+
+export function action(id: string, a: string) {
+  const t = find(id);
+  if (a === "read") t.messages.forEach((m) => (m.unread = false));
+  if (a === "unread") t.messages[t.messages.length - 1].unread = true;
+  if (a === "star") t.starred = true;
+  if (a === "unstar") t.starred = false;
+  if (a === "archive" || a === "spam") t.inbox = false;
+  if (a === "inbox") t.inbox = true;
+  if (a === "trash") t.trash = true;
+  if (a === "untrash") t.trash = false;
+  return { ok: true };
+}
+
+export function attachment() {
+  return Buffer.from("%PDF-1.4\n% mock attachment\n");
+}
+
+export function send(p: { threadId?: string; from: string; to: string[]; subject: string; html: string }) {
+  const s = store();
+  const mid = `m${++s.seq}`;
+  const text = p.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const m = msg({
+    id: mid,
+    threadId: p.threadId ?? `t${s.seq}`,
+    from: { email: p.from, name: "Adam Grigar" },
+    to: p.to.map((e) => ({ email: e })),
+    date: new Date().toISOString(),
+    subject: p.subject,
+    text,
+    html: p.html,
+    fromMe: true,
+    mailbox: p.from,
+    labelIds: ["SENT"],
+  });
+  if (p.threadId) find(p.threadId).messages.push(m);
+  else s.threads.push({ id: m.threadId, status: null, starred: false, inbox: false, trash: false, messages: [m] });
+  return { id: mid, threadId: m.threadId };
+}

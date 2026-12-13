@@ -23,7 +23,7 @@ async function handle(userId: string, msg: RpcReq) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "aio", title: "AIO – osobní tracker", version: "1.0.0" },
         instructions:
-          "Tools for the user's personal tracker: training (programs, workouts, progress), nutrition (food log, targets), income (businesses, events, transactions) and portfolio (assets, net worth). Amounts are CZK unless stated. Read before writing; dates are YYYY-MM-DD (Europe/Prague).",
+          "Tools for the user's personal tracker: training (programs, workouts, progress), nutrition (food log, targets), income (businesses, events, transactions), portfolio (assets, net worth) and e-mail (the user's business mailboxes). Amounts are CZK unless stated. Read before writing; dates are YYYY-MM-DD (Europe/Prague). E-mail: read the whole thread first, reply only into the thread (email_prepare_reply picks the sending address and signature itself), show the preview and call email_send_prepared only after the user explicitly confirms.",
       });
     }
     case "ping":

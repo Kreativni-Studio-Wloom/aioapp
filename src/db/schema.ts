@@ -98,6 +98,8 @@ export const profiles = pgTable("profiles", {
   currency: text("currency").notNull().default("CZK"),
   stagnationSessions: integer("stagnation_sessions").notNull().default(3),
   defaultRestSeconds: integer("default_rest_seconds").notNull().default(120),
+  // home dashboard layout (see src/lib/dashboard.ts); null = default
+  dashboard: jsonb("dashboard"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -541,3 +543,66 @@ export const goals = pgTable("goals", {
   achievedAt: timestamp("achieved_at", { withTimezone: true }),
   createdAt: createdAt(),
 });
+
+/* ──────────────────────────────── E-mail ──────────────────────────────── */
+
+/** The user's connected Gmail account (one per user). Tokens are AES-GCM encrypted (see lib/email/crypto). */
+export const emailAccounts = pgTable("email_accounts", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  googleEmail: text("google_email").notNull(),
+  refreshTokenEnc: text("refresh_token_enc").notNull(),
+  accessTokenEnc: text("access_token_enc"),
+  accessExpiresAt: timestamp("access_expires_at", { withTimezone: true }),
+  scopes: text("scopes").notNull().default(""),
+  /** Gmail label ids of the AIO status labels, created on demand: { in_progress, waiting, resolved } */
+  labelIds: jsonb("label_ids").$type<Record<string, string>>().notNull().default({}),
+  createdAt: createdAt(),
+});
+
+/** Attachments uploaded in the composer (chunked, base64), deleted after sending or after a day. */
+export const emailUploads = pgTable(
+  "email_uploads",
+  {
+    id: id(),
+    userId: userRef(),
+    filename: text("filename").notNull(),
+    mimeType: text("mime_type").notNull(),
+    size: integer("size").notNull(),
+    received: integer("received").notNull().default(0),
+    dataB64: text("data_b64").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (tb) => [index("email_uploads_user_idx").on(tb.userId)],
+);
+
+/**
+ * Every outgoing e-mail: pending previews prepared by the assistant/MCP (sent only after the user
+ * confirms) and the log of everything sent from the app.
+ */
+export const emailOutbox = pgTable(
+  "email_outbox",
+  {
+    id: id(),
+    userId: userRef(),
+    source: text("source").$type<"app" | "assistant">().notNull(),
+    kind: text("kind").$type<"new" | "reply" | "forward">().notNull(),
+    threadId: text("thread_id"),
+    replyToMessageId: text("reply_to_message_id"),
+    fromEmail: text("from_email").notNull(),
+    to: jsonb("to").$type<string[]>().notNull(),
+    cc: jsonb("cc").$type<string[]>().notNull().default([]),
+    bcc: jsonb("bcc").$type<string[]>().notNull().default([]),
+    subject: text("subject").notNull(),
+    html: text("html").notNull(),
+    statusAfter: text("status_after"),
+    status: text("status").$type<"pending" | "sending" | "sent" | "cancelled" | "failed">().notNull().default("pending"),
+    error: text("error"),
+    gmailMessageId: text("gmail_message_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (tb) => [index("email_outbox_user_idx").on(tb.userId, tb.createdAt)],
+);

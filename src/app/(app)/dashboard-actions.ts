@@ -1,21 +1,32 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
-import { DASHBOARD_COOKIE, normalizeDashboard } from "@/lib/dashboard";
+import { normalizeDashboard, type DataNeed } from "@/lib/dashboard";
+import { loadDashData, storeDashboard } from "@/lib/dashboard-data";
 
 export async function saveDashboard(raw: unknown) {
-  await requireUser();
+  const user = await requireUser();
   const config = normalizeDashboard(raw);
-  (await cookies()).set(DASHBOARD_COOKIE, JSON.stringify(config), { path: "/", maxAge: 60 * 60 * 24 * 400, sameSite: "lax" });
+  await storeDashboard(user.id, config);
+  revalidatePath("/");
+  return { ok: true as const, config };
+}
+
+export async function resetDashboard() {
+  const user = await requireUser();
+  await storeDashboard(user.id, null);
   revalidatePath("/");
   return { ok: true as const };
 }
 
-export async function resetDashboard() {
-  await requireUser();
-  (await cookies()).delete(DASHBOARD_COOKIE);
-  revalidatePath("/");
-  return { ok: true as const };
+const NEEDS: DataNeed[] = ["workout", "nutrition", "income", "incomeMonths", "portfolio", "netWorthHistory", "goals"];
+
+/** Data for the editor's live preview of cards that aren't on the page yet. */
+export async function loadPreviewData(needs: DataNeed[]) {
+  const user = await requireUser();
+  return loadDashData(
+    user.id,
+    needs.filter((n) => NEEDS.includes(n)),
+  );
 }

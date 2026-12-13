@@ -125,6 +125,37 @@ Seznam všech nástrojů a vstupů: `https://aioapp.eu/api/v1`.
 
 ---
 
+## 10. Emaily (Gmail se všemi schránkami)
+
+Záložka **Emaily** a e-mailové nástroje v MCP čtou a odesílají poštu přes Gmail API. Ostatní schránky (Seznam) se do Gmailu přeposílají a jsou v něm nastavené v **Nastavení → Účty → Odesílat poštu jako** přes SMTP Seznamu. Aplikace odpovídá vždy z adresy, na kterou zpráva přišla, a připojí podpis této adresy. Když to z vlákna nejde jednoznačně určit, AI odpověď nepřipraví a v aplikaci musíš adresu vybrat ručně.
+
+1. [console.cloud.google.com](https://console.cloud.google.com) → nový projekt (např. „AIO“).
+2. **APIs & Services → Library → Gmail API → Enable**.
+3. **Google Auth Platform → Branding**: název aplikace AIO, podpůrný e-mail. **Audience**: External → **Publish app** („In production“). V režimu Testing by Google přístup každých 7 dní zrušil. Neověřená aplikace stačí pro osobní použití: při připojení klikni na „Advanced → Go to AIO“.
+4. **Clients → Create client → Web application**, *Authorized redirect URIs*:
+   - `https://aioapp.eu/api/email/google/callback`
+   - `https://aioapp-32dm.vercel.app/api/email/google/callback`
+   - `http://localhost:3000/api/email/google/callback`
+5. Na Vercelu doplň proměnné prostředí a dej Redeploy:
+
+   | Proměnná | Hodnota |
+   |---|---|
+   | `GOOGLE_CLIENT_ID` | Client ID z kroku 4 |
+   | `GOOGLE_CLIENT_SECRET` | Client secret z kroku 4 |
+   | `EMAIL_ENCRYPTION_KEY` | `openssl rand -hex 32` – šifruje přístupové tokeny Gmailu v DB. Když se změní, je potřeba Gmail připojit znovu. |
+
+6. Vytvoř nové tabulky v produkční DB: `npm run db:setup:prod` (přidá jen chybějící tabulky).
+7. V aplikaci otevři **Emaily → Připojit Gmail** a povol všechna oprávnění: číst a upravovat poštu bez trvalého mazání, spravovat základní nastavení (kvůli podpisům).
+8. Podpisy a jména odesílatelů jednotlivých adres jdou upravit v aplikaci (Emaily → ikona nastavení) a ukládají se přímo do Gmailu.
+
+**Stavy** (Nové / V řešení / Čeká na odpověď / Vyřešeno) jsou štítky `AIO/…` v Gmailu, takže je vidíš i v aplikaci Gmail. „Vyřešeno“ vlákno zároveň archivuje. Když v něm přijde nová odpověď, vrátí se do doručené pošty jako nové.
+
+**AI / MCP:** `email_get_thread` → `email_prepare_reply` (adresu a podpis určí server, AI je nevybírá) → AI ti ukáže náhled → po tvém „pošli“ `email_send_prepared`. Náhled platí 30 minut a odeslat jde jen jednou. Všechna odeslání se logují v tabulce `email_outbox`.
+
+Lokálně bez Googlu jde rozhraní vyzkoušet s ukázkovými daty: `EMAIL_MOCK=1` v `.env.local` (jen ve vývoji).
+
+---
+
 ## Architektura v kostce
 
 ```

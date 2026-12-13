@@ -887,7 +887,7 @@ export async function generateRecurring(userId: string): Promise<{ created: numb
 
 /* ───────────────────────────── Overview ───────────────────────────── */
 
-async function monthlySeries(userId: string, fromYm: string, toYm: string): Promise<MonthPoint[]> {
+export async function monthlySeries(userId: string, fromYm: string, toYm: string): Promise<MonthPoint[]> {
   const rows = await db
     .select({
       month: sql<string>`to_char(${tx.date}, 'YYYY-MM')`,
