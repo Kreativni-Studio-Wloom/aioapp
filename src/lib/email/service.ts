@@ -28,6 +28,7 @@ import {
   type ThreadSummary,
 } from "./types";
 import * as mock from "./mock";
+import { countsAsUnread, mailboxQuery, threadMailboxes, unreadQuery, type MsgAddrs } from "./mailbox-rules";
 
 export * from "./types";
 
@@ -212,7 +213,7 @@ export async function mailState(userId: string): Promise<{ historyId: string }> 
   return { historyId: await accountHistoryId(userId) };
 }
 
-/** Exact number of unread threads of a query (up to 500; resultSizeEstimate is far too rough). */
+/** Exact number of threads of a query up to 500 (501 = "more than 500"; resultSizeEstimate is far too rough). */
 async function countThreads(userId: string, q: string) {
   const p = new URLSearchParams({ maxResults: "500", q, fields: "threads(id),nextPageToken" });
   const r = await gmail<{ threads?: unknown[]; nextPageToken?: string }>(userId, `/threads?${p}`);
@@ -233,14 +234,16 @@ export async function mailboxesWithTotal(userId: string): Promise<{ boxes: Mailb
   const [ids, names, hid] = await Promise.all([listIdentities(userId), mailboxNames(userId), accountHistoryId(userId).catch(() => "")]);
   const hit = cache.counts.get(userId);
   if (hit && hid && hit.hid === hid && Date.now() - hit.at < LIST_TTL) return { boxes: hit.boxes.map((b) => ({ ...b, label: names[b.email] ?? "" })), unread: hit.unread };
-  const [boxes, inbox] = await Promise.all([
+  // only unread mail of others counts (not the copies of my own sent mail) – see mailbox-rules.ts
+  const uq = unreadQuery(ids);
+  const [boxes, total] = await Promise.all([
     pool(ids, 4, async (i) => {
-      const unread = await countThreads(userId, `is:unread in:inbox ${mailboxQuery(i, ids)}`).catch(() => 0);
+      const unread = await countThreads(userId, `in:inbox ${uq} ${mailboxQuery(i, ids)}`).catch(() => 0);
       return { ...i, unread, label: names[i.email] ?? "" };
     }),
-    gmail<{ threadsUnread?: number }>(userId, "/labels/INBOX").catch(() => null),
+    countThreads(userId, `in:inbox ${uq}`).catch(() => null),
   ]);
-  const unread = inbox?.threadsUnread ?? boxes.reduce((s, b) => s + b.unread, 0);
+  const unread = total ?? Math.max(0, ...boxes.map((b) => b.unread));
   if (hid) cache.counts.set(userId, { at: Date.now(), hid, boxes, unread });
   return { boxes, unread };
 }
@@ -283,16 +286,6 @@ export function translateQuery(q: string) {
     .map((w) => words[w.replace(/^-/, "").toLowerCase()] ? `${w.startsWith("-") ? "-" : ""}${words[w.replace(/^-/, "").toLowerCase()]}` : w)
     .join("");
   return out;
-}
-
-/** Gmail query selecting mail of one mailbox. The primary address excludes mail of the aliases. */
-function mailboxQuery(i: Identity, all: Identity[], sentOnly = false) {
-  const a = i.email;
-  if (sentOnly) return `from:${a}`;
-  const own = `{to:${a} cc:${a} bcc:${a} deliveredto:${a} from:${a}}`;
-  if (!i.isPrimary) return own;
-  const aliases = all.filter((x) => !x.isPrimary);
-  return aliases.length ? `${own} ${aliases.map((x) => `-to:${x.email} -deliveredto:${x.email} -from:${x.email}`).join(" ")}` : own;
 }
 
 /* ───────────────────────────── status labels ───────────────────────────── */
@@ -384,22 +377,19 @@ export async function threadAction(userId: string, threadId: string, action: Thr
 
 /* ───────────────────────────── listing ───────────────────────────── */
 
-const META_HEADERS = ["From", "To", "Cc", "Subject", "Date", "Delivered-To", "X-Forwarded-To", "X-Original-To", "Reply-To"];
+const META_HEADERS = ["From", "To", "Cc", "Bcc", "Subject", "Date", "Delivered-To", "X-Forwarded-To", "X-Original-To", "Reply-To"];
 
-function mailboxesOf(msgs: GMessage[], ids: Identity[]) {
-  const found = new Set<string>();
-  for (const m of msgs) {
-    const p = m.payload;
-    const addrs = [
-      ...parseAddressList(header(p, "To")),
-      ...parseAddressList(header(p, "Cc")),
-      ...parseAddressList(header(p, "From")),
-      ...[...headersAll(p, "Delivered-To"), ...headersAll(p, "X-Forwarded-To"), ...headersAll(p, "X-Original-To")].flatMap(parseAddressList),
-    ].map((a) => lc(a.email));
-    for (const i of ids) if (addrs.includes(lc(i.email))) found.add(i.email);
-  }
-  const aliases = [...found].filter((e) => !ids.find((i) => i.email === e)?.isPrimary);
-  return aliases.length ? aliases : [...found];
+/** The addresses of a message that decide its mailbox (see mailbox-rules.ts). */
+function addrsOf(m: GMessage): MsgAddrs {
+  const p = m.payload;
+  const list = (name: string) => parseAddressList(header(p, name)).map((a) => a.email);
+  return {
+    from: parseAddressList(header(p, "From"))[0]?.email ?? "",
+    to: list("To"),
+    cc: list("Cc"),
+    bcc: list("Bcc"),
+    deliveredTo: [...headersAll(p, "Delivered-To"), ...headersAll(p, "X-Forwarded-To"), ...headersAll(p, "X-Original-To")].flatMap(parseAddressList).map((a) => a.email),
+  };
 }
 
 /**
@@ -431,14 +421,14 @@ function summarize(th: GThread, ids: Identity[], labels: Record<StatusKey, strin
     from: fromMe ? { ...from, name: `Komu: ${from.name ?? from.email}` } : from,
     participants: [...people],
     date: new Date(Number(last?.internalDate ?? Date.now())).toISOString(),
-    unread: allLabels.has("UNREAD"),
+    unread: msgs.some((m) => !!m.labelIds?.includes("UNREAD") && countsAsUnread(addrsOf(m), ids)),
     starred: allLabels.has("STARRED"),
     important: allLabels.has("IMPORTANT"),
     inInbox: allLabels.has("INBOX"),
     inTrash: allLabels.has("TRASH"),
     hasAttachments: msgs.some((m) => /multipart\/mixed/i.test(m.payload?.mimeType ?? "")),
     messageCount: msgs.length,
-    mailboxes: mailboxesOf(msgs, ids),
+    mailboxes: threadMailboxes(msgs.map(addrsOf), ids),
     status,
     newReply,
     lastFromMe: !!last?.labelIds?.includes("SENT"),
@@ -460,6 +450,8 @@ export type ListOptions = {
   category?: EmailCategory | null;
   mailbox?: string | null;
   q?: string | null;
+  /** only threads with mail I have not read (see mailbox-rules.ts) */
+  unread?: boolean;
   pageToken?: string | null;
   pageSize?: number;
 };
@@ -467,7 +459,7 @@ export type ListOptions = {
 export async function listThreads(userId: string, opts: ListOptions = {}): Promise<ThreadPage> {
   if (isMock()) return mock.listThreads(opts);
   const view = opts.view ?? "open";
-  const key = `${userId}|${view}|${opts.category ?? ""}|${lc(opts.mailbox ?? "")}|${opts.q?.trim() ?? ""}|${opts.pageToken ?? ""}|${opts.pageSize ?? 25}`;
+  const key = `${userId}|${view}|${opts.category ?? ""}|${lc(opts.mailbox ?? "")}|${opts.unread ? "u" : ""}|${opts.q?.trim() ?? ""}|${opts.pageToken ?? ""}|${opts.pageSize ?? 25}`;
   const cached = cache.lists.get(key);
   // nothing changed in the mailbox since the cached list → 1 quota unit instead of ~260
   const hidP = accountHistoryId(userId).catch(() => "");
@@ -516,6 +508,7 @@ export async function listThreads(userId: string, opts: ListOptions = {}): Promi
     const i = ids.find((x) => lc(x.email) === lc(opts.mailbox!));
     if (i) parts.push(mailboxQuery(i, ids, view === "sent" && !search));
   }
+  if (opts.unread) parts.push(unreadQuery(ids));
   const pageSize = Math.min(opts.pageSize ?? 25, 50);
   const sent = view === "sent" && !search;
   const ck = (id: string) => `${userId}|${id}|${sent ? "s" : "r"}`;

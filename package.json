@@ -11,6 +11,7 @@
     "db:seed": "tsx scripts/seed-exercises.ts",
     "db:studio": "drizzle-kit studio",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
     "db:setup:prod": "bash scripts/setup-prod-db.sh",
     "legal:build": "node scripts/build-legal.mjs"
   },

@@ -4,6 +4,7 @@
  */
 import type { EmailCategory, EmailMessage, EmailStatus, EmailView, Identity, MailboxInfo, ThreadDetail, ThreadPage, ThreadSummary } from "./types";
 import { resolveReplyIdentity } from "./service";
+import { countsAsUnread, threadMailboxes, type MsgAddrs } from "./mailbox-rules";
 
 type MockThread = { id: string; status: EmailStatus | null; starred: boolean; inbox: boolean; trash: boolean; messages: EmailMessage[]; category?: EmailCategory; important?: boolean; spam?: boolean; rev?: number };
 type Store = { ids: Identity[]; threads: MockThread[]; seq: number; names?: Record<string, string> };
@@ -192,12 +193,12 @@ export function mailboxes(): MailboxInfo[] {
   return s.ids.map((i) => ({
     ...i,
     label: s.names?.[i.email] ?? "",
-    unread: s.threads.filter((t) => t.inbox && !t.spam && !t.trash && t.messages.some((m) => m.unread) && boxes(t).includes(i.email)).length,
+    unread: s.threads.filter((t) => t.inbox && !t.spam && !t.trash && isUnread(t) && boxes(t).includes(i.email)).length,
   }));
 }
 
 export function unreadTotal() {
-  return store().threads.filter((t) => t.inbox && !t.spam && !t.trash && t.messages.some((m) => m.unread)).length;
+  return store().threads.filter((t) => t.inbox && !t.spam && !t.trash && isUnread(t)).length;
 }
 
 /** Changes with every change of any thread (like Gmail's account history id). */
@@ -264,16 +265,20 @@ export function updateSignature(email: string, html: string, name?: string) {
   if (name !== undefined) i.name = name;
 }
 
+const addrs = (m: EmailMessage): MsgAddrs => ({
+  from: m.from.email,
+  to: m.to.map((a) => a.email),
+  cc: m.cc.map((a) => a.email),
+  bcc: m.bcc.map((a) => a.email),
+  deliveredTo: m.deliveredTo,
+});
+
 function boxes(t: MockThread) {
-  const ids = store().ids;
-  const set = new Set<string>();
-  for (const m of t.messages) {
-    for (const a of [...m.to, ...m.cc, m.from]) if (ids.some((i) => i.email === a.email)) set.add(a.email);
-    for (const d of m.deliveredTo) if (ids.some((i) => i.email === d)) set.add(d);
-  }
-  const aliases = [...set].filter((e) => !ids.find((i) => i.email === e)?.isPrimary);
-  return aliases.length ? aliases : [...set];
+  return threadMailboxes(t.messages.map(addrs), store().ids);
 }
+
+/** Unread for me – the same rule as the real service (see mailbox-rules.ts). */
+const isUnread = (t: MockThread) => t.messages.some((m) => m.unread && countsAsUnread(addrs(m), store().ids));
 
 function effective(t: MockThread) {
   const last = t.messages[t.messages.length - 1];
@@ -295,7 +300,7 @@ function summary(t: MockThread): ThreadSummary {
     from: other ? other.from : { email: last.to[0]?.email ?? "", name: `Komu: ${last.to[0]?.name ?? last.to[0]?.email}` },
     participants: [...new Set(t.messages.map((m) => (m.fromMe ? "já" : (m.from.name ?? m.from.email))))],
     date: last.date,
-    unread: t.messages.some((m) => m.unread),
+    unread: isUnread(t),
     starred: t.starred,
     important: !!t.important,
     inInbox: t.inbox,
@@ -309,7 +314,7 @@ function summary(t: MockThread): ThreadSummary {
   };
 }
 
-export function listThreads(opts: { view?: EmailView; category?: EmailCategory | null; mailbox?: string | null; q?: string | null }): ThreadPage {
+export function listThreads(opts: { view?: EmailView; category?: EmailCategory | null; mailbox?: string | null; q?: string | null; unread?: boolean }): ThreadPage {
   const view = opts.view ?? "open";
   const q = opts.q?.trim().toLowerCase();
   const inCat = (t: MockThread) => !opts.category || (t.category ?? "primary") === opts.category;
@@ -344,6 +349,7 @@ export function listThreads(opts: { view?: EmailView; category?: EmailCategory |
       }
     })
     .filter((t) => !opts.mailbox || boxes(t).includes(opts.mailbox))
+    .filter((t) => !opts.unread || isUnread(t))
     .filter((t) => !q || t.messages.some((m) => `${m.subject} ${m.text} ${m.from.email} ${m.from.name ?? ""}`.toLowerCase().includes(q)))
     .map(summary)
     .sort((a, b) => b.date.localeCompare(a.date));

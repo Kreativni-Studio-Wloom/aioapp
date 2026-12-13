@@ -15,7 +15,6 @@ import {
   CornerUpLeft,
   Forward,
   Hourglass,
-  Image as ImageIcon,
   Inbox,
   Info,
   Layers,
@@ -58,7 +57,7 @@ import {
   type ThreadSummary,
 } from "@/lib/email/types";
 import { Composer, clearDraft, type ComposeRequest, type SendPayload } from "./composer";
-import { MessageFrame, collapsibleQuote, hasRemoteImages } from "./message-frame";
+import { MessageFrame, collapsibleQuote } from "./message-frame";
 import { SignaturesSheet, defaultBoxLabel } from "./signatures";
 import { AttachmentList } from "./attachment-preview";
 import { SwipeRow, useSwipeSettings, type SwipeAction } from "./swipe";
@@ -111,6 +110,9 @@ function listDate(iso: string) {
 }
 const fullDate = (iso: string) => new Date(iso).toLocaleString("cs-CZ", { weekday: "short", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
+/** Unread counts are exact up to 500 (the server reports 501 for "more"). */
+const countLabel = (n: number) => (n > 500 ? "500+" : String(n));
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /* ───────────────────────────── root ───────────────────────────── */
@@ -122,6 +124,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   const [metaError, setMetaError] = useState<string | null>(null);
   const [mailbox, setMailbox] = useState<string | null>(null);
   const [view, setView] = useState<EmailView>("open");
+  const [unreadOnly, setUnreadOnly] = useState(false);
   // "Vše" = the whole inbox, as Gmail's "Doručená pošta" – nothing is hidden behind a tab by default
   const [category, setCategoryState] = useState<InboxTab>("all");
   const [q, setQ] = useState("");
@@ -150,7 +153,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   const inbox = INBOX_VIEWS.includes(view) && !searching;
   const cat = inbox && category !== "all" ? category : null;
   // a search covers all mail, so its results don't depend on the open view
-  const key = searching ? listKey("search", null, mailbox, query) : listKey(view, cat, mailbox, "");
+  const key = (searching ? listKey("search", null, mailbox, query) : listKey(view, cat, mailbox, "")) + (unreadOnly ? "|unread" : "");
   const keyRef = useRef(key);
   keyRef.current = key;
 
@@ -190,6 +193,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         if (cat) p.set("category", cat);
         if (mailbox) p.set("mailbox", mailbox);
         if (query) p.set("q", query);
+        if (unreadOnly) p.set("unread", "1");
         if (append && next) p.set("pageToken", next);
         const r = await api<{ threads: ThreadSummary[]; nextPageToken: string | null }>(`/api/email/threads?${p}`);
         if (id !== reqId.current || k !== keyRef.current) return;
@@ -222,7 +226,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         if (id === reqId.current) setLoading(false);
       }
     },
-    [view, searching, cat, mailbox, query, next, loadMeta],
+    [view, searching, cat, mailbox, query, unreadOnly, next, loadMeta],
   );
 
   // first paint from the local cache, then fresh data (the list doesn't wait for the mailboxes)
@@ -370,10 +374,10 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   // unread count in the tab title, so new mail is visible from other tabs too
   const unreadAll = meta?.unread ?? meta?.mailboxes.reduce((n, b) => n + b.unread, 0) ?? 0;
   useEffect(() => {
-    const base = document.title.replace(/^\(\d+\)\s*/, "");
-    document.title = unreadAll ? `(${unreadAll}) ${base}` : base;
+    const base = document.title.replace(/^\(\d+\+?\)\s*/, "");
+    document.title = unreadAll ? `(${countLabel(unreadAll)}) ${base}` : base;
     return () => {
-      document.title = document.title.replace(/^\(\d+\)\s*/, "");
+      document.title = document.title.replace(/^\(\d+\+?\)\s*/, "");
     };
   }, [unreadAll]);
 
@@ -593,6 +597,8 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
       <div className={cn("md:grid md:min-h-0 md:flex-1 md:grid-cols-[minmax(320px,420px)_1fr] md:gap-6", selected && "max-md:[&>.mail-list]:hidden")}>
         {/* ── list column ── */}
         <div className="mail-list min-w-0 md:flex md:min-h-0 md:flex-col">
+          {/* mailboxes, views, categories and search stay at the top on phones while the list scrolls */}
+          <div className="max-md:sticky max-md:top-[calc(env(safe-area-inset-top)+3.5rem)] max-md:z-20 max-md:-mx-4 max-md:bg-bg max-md:px-4 max-md:before:pointer-events-none max-md:before:absolute max-md:before:inset-x-0 max-md:before:bottom-full max-md:before:h-[calc(env(safe-area-inset-top)+5rem)] max-md:before:bg-bg">
           {/* mailboxes */}
           <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-3 md:mx-0 md:flex-wrap md:px-0">
             {meta ? (
@@ -623,6 +629,20 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
                 {VIEW_LABEL[v]}
               </ViewTab>
             ))}
+            <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line-strong" />
+            <button
+              type="button"
+              aria-pressed={unreadOnly}
+              onClick={() => setUnreadOnly((v) => !v)}
+              title="Zobrazit jen nepřečtené"
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1 text-sm font-medium transition-colors",
+                unreadOnly ? "border-fg bg-fg text-inverse" : "border-line text-muted hover:text-fg",
+              )}
+            >
+              <span className={cn("h-2 w-2 rounded-full", unreadOnly ? "bg-inverse" : "bg-fg")} aria-hidden />
+              Nepřečtené
+            </button>
           </div>
           {/* inbox categories, as the tabs in Gmail */}
           {inbox && (
@@ -688,6 +708,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
           <div className="relative mb-2 h-0.5 overflow-hidden rounded-full" aria-hidden>
             {loading && threads.length > 0 && <div className="mail-progress absolute inset-y-0 w-1/3 rounded-full bg-fg/50" />}
           </div>
+          </div>
 
           <div className="no-scrollbar min-h-0 md:-mx-2 md:flex-1 md:overflow-y-auto md:overscroll-contain md:px-2">
             {listError && !threads.length ? (
@@ -697,7 +718,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
             ) : showSkeleton ? (
               <ListSkeleton />
             ) : !threads.length ? (
-              <Empty title={query ? "Nic nenalezeno" : view === "open" ? "Vše vyřízeno" : view === "spam" ? "Spam je prázdný" : "Žádné e-maily"}>
+              <Empty title={query ? "Nic nenalezeno" : unreadOnly ? "Vše přečteno" : view === "open" ? "Vše vyřízeno" : view === "spam" ? "Spam je prázdný" : "Žádné e-maily"}>
                 {query
                   ? "Hledáno ve všech zprávách. Tip: od:jan@firma.cz, předmět:faktura, má:přílohu, před:2026/01/01"
                   : view === "open"
@@ -808,7 +829,7 @@ function Chip({ active, onClick, count, children, title }: { active: boolean; on
       )}
     >
       {children}
-      {!!count && <span className={cn("num rounded-full px-1.5 text-[11px] leading-5", active ? "bg-inverse/20" : "bg-card")}>{count}</span>}
+      {!!count && <span className={cn("num rounded-full px-1.5 text-[11px] leading-5", active ? "bg-inverse/20" : "bg-card")}>{countLabel(count)}</span>}
     </button>
   );
 }
@@ -1179,18 +1200,9 @@ function MessageCard({
   onToggle: () => void;
   onReply: (mode: "reply" | "replyAll" | "forward") => void;
 }) {
-  const senderKey = `aio-mail-images:${lc(m.from.email)}`;
-  const [images, setImages] = useState(() => {
-    try {
-      return localStorage.getItem(senderKey) === "1";
-    } catch {
-      return false;
-    }
-  });
   const [quote, setQuote] = useState(false);
   const [details, setDetails] = useState(false);
   const files = m.attachments.filter((a) => !a.inline);
-  const remote = hasRemoteImages(m.html);
   const [collapsible] = useState(() => collapsibleQuote(m.html));
   const name = m.fromMe ? `Já (${m.from.email})` : (m.from.name ?? m.from.email);
 
@@ -1223,29 +1235,6 @@ function MessageCard({
             <button type="button" className="inline-flex items-center gap-1 text-muted hover:text-fg" onClick={() => setDetails((v) => !v)}>
               Podrobnosti <ChevronDown className={cn("h-3 w-3 transition-transform", details && "rotate-180")} />
             </button>
-            {remote && !images && (
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-fg-soft hover:text-fg"
-                onClick={() => setImages(true)}
-                title="Vzdálené obrázky jsou skryté (ochrana před sledováním)"
-              >
-                <ImageIcon className="h-3.5 w-3.5" /> Zobrazit obrázky
-              </button>
-            )}
-            {remote && images && (
-              <button
-                type="button"
-                className="text-muted hover:text-fg"
-                onClick={() => {
-                  try {
-                    localStorage.setItem(senderKey, "1");
-                  } catch {}
-                }}
-              >
-                Vždy zobrazovat od {m.from.email}
-              </button>
-            )}
             {collapsible && (
               <button type="button" className="rounded-lg border border-line px-2 py-1 text-muted hover:text-fg" onClick={() => setQuote((v) => !v)}>
                 {quote ? "Skrýt citaci" : "Zobrazit citaci •••"}
@@ -1280,7 +1269,7 @@ function MessageCard({
               )}
             </dl>
           )}
-          <MessageFrame message={m} allowImages={images} showQuote={quote} collapsible={collapsible} />
+          <MessageFrame message={m} allowImages showQuote={quote} collapsible={collapsible} />
           {files.length > 0 && <AttachmentList messageId={m.id} files={files} />}
           {!last && (
             <div className="mt-3 flex gap-1">

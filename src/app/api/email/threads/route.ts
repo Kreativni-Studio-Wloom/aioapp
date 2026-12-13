@@ -11,6 +11,7 @@ export async function GET(req: Request) {
       category: c && (CATEGORIES as readonly string[]).includes(c) ? c : null,
       mailbox: p.get("mailbox"),
       q: p.get("q"),
+      unread: p.get("unread") === "1",
       pageToken: p.get("pageToken"),
     });
   });
