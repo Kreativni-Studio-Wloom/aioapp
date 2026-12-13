@@ -21,7 +21,7 @@ npm run dev            # http://localhost:3000
 
 1. V kořeni projektu vytvoř soubor `.env.production.local` s jedním řádkem (connection string z Supabase → Connect → ORM/Drizzle, **transaction pooler**, port 6543, doplň své heslo k DB):
    ```
-   DATABASE_URL="postgresql://postgres.edgwhlbewukquenrrdns:TVOJE-HESLO@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
+   DATABASE_URL="postgresql://postgres.<project-ref>:TVOJE-HESLO@aws-0-eu-central-1.pooler.supabase.com:6543/postgres"
    ```
 2. Spusť:
    ```bash

@@ -54,7 +54,7 @@ function seed(): Store {
         msg({
           id: "m1",
           threadId: "t1",
-          from: { email: "jana.novakova@seznam.cz", name: "Jana Nováková" },
+          from: { email: "zakaznice@example.cz", name: "Jana Nováková" },
           to: [{ email: "info@drinknomu.cz" }],
           deliveredTo: ["grigar.adam@gmail.com"],
           date: ago(2),
@@ -75,7 +75,7 @@ function seed(): Store {
         msg({
           id: "m2",
           threadId: "t2",
-          from: { email: "nakup@kavarna-u-mostu.cz", name: "Kavárna U Mostu" },
+          from: { email: "nakup@kavarna.example", name: "Kavárna U Mostu" },
           to: [{ email: "info@chachamatcha.cz" }],
           date: ago(30),
           subject: "Velkoobchodní ceník matchy",
@@ -86,7 +86,7 @@ function seed(): Store {
           id: "m3",
           threadId: "t2",
           from: me("info@chachamatcha.cz"),
-          to: [{ email: "nakup@kavarna-u-mostu.cz", name: "Kavárna U Mostu" }],
+          to: [{ email: "nakup@kavarna.example", name: "Kavárna U Mostu" }],
           date: ago(26),
           subject: "Re: Velkoobchodní ceník matchy",
           text: "Dobrý den, děkuji za zájem, ceník připravuji a pošlu do zítřka.",
@@ -97,7 +97,7 @@ function seed(): Store {
         msg({
           id: "m4",
           threadId: "t2",
-          from: { email: "nakup@kavarna-u-mostu.cz", name: "Kavárna U Mostu" },
+          from: { email: "nakup@kavarna.example", name: "Kavárna U Mostu" },
           to: [{ email: "info@chachamatcha.cz" }],
           date: ago(5),
           subject: "Re: Velkoobchodní ceník matchy",
@@ -119,7 +119,7 @@ function seed(): Store {
         msg({
           id: "m5",
           threadId: "t3",
-          from: { email: "anezka@vilgain.com", name: "Anežka H." },
+          from: { email: "anezka@partner.example", name: "Anežka (ukázka)" },
           to: [{ email: "undisclosed-recipients:;" }],
           deliveredTo: ["projekty@rajmazlicku.eu", "grigar.adam@gmail.com"],
           date: ago(50),
@@ -131,7 +131,7 @@ function seed(): Store {
           id: "m6",
           threadId: "t3",
           from: me("projekty@rajmazlicku.eu"),
-          to: [{ email: "anezka@vilgain.com" }],
+          to: [{ email: "anezka@partner.example" }],
           date: ago(40),
           subject: "Re: Spolupráce – nové produkty pro mazlíčky",
           text: "Dobrý den, děkuji, nabídku si projdu a ozvu se.",
@@ -151,7 +151,7 @@ function seed(): Store {
         msg({
           id: "m7",
           threadId: "t4",
-          from: { email: "marketing@agentura.cz", name: "Agentura Brand" },
+          from: { email: "marketing@agentura.example", name: "Agentura Brand" },
           to: [{ email: "info@drinknomu.cz" }, { email: "info@chachamatcha.cz" }],
           date: ago(8),
           subject: "Nabídka focení produktů",
@@ -170,7 +170,7 @@ function seed(): Store {
         msg({
           id: "m8",
           threadId: "t5",
-          from: { email: "obchod@ppl.cz", name: "PPL" },
+          from: { email: "obchod@dopravce.example", name: "PPL" },
           to: [{ email: "info@drinknomu.cz" }],
           date: ago(80),
           subject: "Smlouva a přístupy",
