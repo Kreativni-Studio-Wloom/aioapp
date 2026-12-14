@@ -3,27 +3,28 @@ import { after } from "next/server";
 import { Card, Empty, PageHeader, SectionTitle, Stat } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/client";
 import { requireUser } from "@/lib/auth";
-import { money, pct } from "@/lib/format";
-import { getNetWorthHistory, getPortfolioOverview, snapshotNetWorth, startRefreshIfStale } from "@/lib/portfolio/service";
+import { isoDate, money, pct } from "@/lib/format";
+import { getNetWorthHistory, getPortfolioOverview, pricesStale, storeNetWorthSnapshot } from "@/lib/portfolio/service";
 import { NetWorthChart } from "./charts";
 import { AddAssetButton, Collapsible, LiabilitiesSection, RefreshButton } from "./overview-client";
 import { AllocationBars, HoldingCard, PlText, RebalanceList } from "./parts";
 
 export default async function PortfolioPage() {
   const user = await requireUser();
-  // lazily refresh stale prices: wait at most 2.5 s, the rest finishes after the response via after()
-  const refresh = await startRefreshIfStale(user.id).catch(() => null);
-  if (refresh) {
-    const { job } = refresh;
-    const done = await Promise.race([job.then(() => true), new Promise<false>((r) => setTimeout(() => r(false), 2500))]);
-    // re-snapshot once the background refresh lands so today's net worth uses fresh prices
-    if (!done) after(job.then(() => snapshotNetWorth(user.id)).catch((e) => console.error("snapshotNetWorth", e)));
+  // never wait for price providers: show the stored prices (dated in the header) right away; when they
+  // are stale the refresh button starts a refresh on its own and the page updates when it lands
+  const [stale, overview, stored] = await Promise.all([
+    pricesStale(user.id).catch(() => false),
+    getPortfolioOverview(user.id),
+    getNetWorthHistory(user.id, 3650),
+  ]);
+  // today's net worth from the values just computed; saved after the response, shown in the chart now
+  let history = stored;
+  if ((overview.holdings.length || overview.liabilities.length) && !overview.fxMissing.length) {
+    const today = { date: isoDate(), assetsCzk: overview.totalCzk, liabilitiesCzk: overview.liabilitiesCzk, netCzk: overview.netWorthCzk };
+    history = [...stored.filter((p) => p.date !== today.date), today];
+    after(() => storeNetWorthSnapshot(user.id, today).catch((e) => console.error("snapshotNetWorth", e)));
   }
-  const overview = await getPortfolioOverview(user.id);
-  if (overview.holdings.length || overview.liabilities.length) {
-    await snapshotNetWorth(user.id).catch((e) => console.error("snapshotNetWorth", e));
-  }
-  const history = await getNetWorthHistory(user.id, 3650);
   const o = overview;
   const hasAssets = o.holdings.length > 0;
 
@@ -34,7 +35,7 @@ export default async function PortfolioPage() {
         subtitle={o.pricesAsOf ? `Ceny k ${new Date(o.pricesAsOf).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : undefined}
         action={
           <>
-            {hasAssets && <RefreshButton asOf={o.pricesAsOf} />}
+            {hasAssets && <RefreshButton asOf={o.pricesAsOf} auto={stale} />}
             <AddAssetButton />
           </>
         }

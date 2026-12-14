@@ -15,31 +15,46 @@ import { createAssetAction, deleteLiabilityAction, refreshPricesAction, searchIn
 
 /* ── Refresh prices ── */
 
-export function RefreshButton({ asOf }: { asOf: string | null }) {
+/** One automatic refresh per few minutes at most, so a price source that keeps failing can't loop. */
+const AUTO_EVERY_MS = 5 * 60_000;
+let lastAuto = 0;
+
+/** `auto`: prices are stale – refresh them right after the page shows (it displays the stored ones meanwhile). */
+export function RefreshButton({ asOf, auto = false }: { asOf: string | null; auto?: boolean }) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
   const router = useRouter();
+  const run = (quiet: boolean) =>
+    start(async () => {
+      const res = await refreshPricesAction();
+      if (!res.ok) setMsg(quiet ? null : res.error);
+      else if (!quiet) {
+        const d = res.data!;
+        setMsg(d.errors.length ? `Aktualizováno ${d.updated}, chyby: ${d.errors.length}` : `Aktualizováno ${d.updated}`);
+        if (d.errors.length) console.warn("refreshPrices", d.errors);
+      }
+      router.refresh();
+      if (!quiet) setTimeout(() => setMsg(null), 5000);
+    });
+  const runRef = useRef(run);
+  useEffect(() => {
+    runRef.current = run;
+  });
+  useEffect(() => {
+    if (!auto || Date.now() - lastAuto < AUTO_EVERY_MS) return;
+    lastAuto = Date.now();
+    runRef.current(true);
+  }, [auto]);
   return (
     <div className="flex items-center gap-2">
       {msg && <span className="hidden text-xs text-muted md:inline">{msg}</span>}
+      {pending && !msg && <span className="hidden text-xs text-muted md:inline">Aktualizuji ceny…</span>}
       <Button
         variant="secondary"
         size="md"
         disabled={pending}
         title={asOf ? `Ceny z ${new Date(asOf).toLocaleString("cs-CZ")}` : undefined}
-        onClick={() =>
-          start(async () => {
-            const res = await refreshPricesAction();
-            if (!res.ok) setMsg(res.error);
-            else {
-              const d = res.data!;
-              setMsg(d.errors.length ? `Aktualizováno ${d.updated}, chyby: ${d.errors.length}` : `Aktualizováno ${d.updated}`);
-              if (d.errors.length) console.warn("refreshPrices", d.errors);
-            }
-            router.refresh();
-            setTimeout(() => setMsg(null), 5000);
-          })
-        }
+        onClick={() => run(false)}
         aria-label="Aktualizovat ceny"
       >
         <RefreshCw size={16} className={cn(pending && "animate-spin")} />

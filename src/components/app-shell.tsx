@@ -8,6 +8,7 @@ import { Home, Dumbbell, Apple, Wallet, LineChart, Sparkles, Settings, Target, S
 import { cn, isPrivateRoute } from "@/lib/utils";
 import { CommandPalette, OPEN_PALETTE_EVENT, setPrivacy, usePrivacy } from "@/components/command-palette";
 import { TabBar } from "@/components/tab-bar";
+import { RouteWarmer } from "@/components/route-warmer";
 import { NAV_COOKIE, NAV_ROUTES, serializeNav, type NavConfig } from "@/lib/nav-config";
 
 /* ── mobile nav layout: saved in a cookie (server renders it without a flash), applied live while editing ── */
@@ -42,6 +43,8 @@ export const NAV: { href: string; label: string; icon: LucideIcon; mobile: boole
   { href: "/settings", label: "Nastavení", icon: Settings, mobile: false },
 ];
 
+const DESKTOP_ROUTES = NAV.map((n) => n.href);
+
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
 }
@@ -65,7 +68,7 @@ function PrivacyButton({ className }: { className?: string }) {
   );
 }
 
-export function AppShell({ children, userLabel, nav: serverNav }: { children: React.ReactNode; userLabel: string; nav: NavConfig }) {
+export function AppShell({ children, userLabel, nav: serverNav }: { children: React.ReactNode; userLabel: React.ReactNode; nav: NavConfig }) {
   const pathname = usePathname();
   const nav = useNavConfig(serverNav);
   const hideMobileNav = /^\/workout\/session\//.test(pathname);
@@ -149,6 +152,7 @@ export function AppShell({ children, userLabel, nav: serverNav }: { children: Re
       {/* Mobile floating Liquid Glass tab bar */}
       {!hideMobileNav && <TabBar pathname={pathname} items={nav.bottom.map((id) => NAV_ROUTES[id])} searchButton={nav.searchButton} />}
       <CommandPalette />
+      <RouteWarmer mobile={[...nav.bottom, ...nav.top].flatMap((id) => (id === "search" || id === "privacy" ? [] : [NAV_ROUTES[id].href]))} desktop={DESKTOP_ROUTES} />
     </div>
   );
 }

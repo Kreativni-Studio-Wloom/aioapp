@@ -5,6 +5,7 @@ import { TxSheetProvider } from "./_components/tx-sheet";
 
 export default async function IncomeLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();
-  const data = await getPickerData(user.id);
+  // not awaited: the picker lists are needed only once the add/edit sheet opens, the page must not wait for them
+  const data = getPickerData(user.id);
   return <TxSheetProvider data={data}>{children}</TxSheetProvider>;
 }

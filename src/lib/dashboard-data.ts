@@ -41,19 +41,68 @@ async function safe<T>(p: Promise<T>): Promise<T | null> {
   }
 }
 
+/** Which DashData field each data set fills. */
+const FIELD = {
+  workout: "w",
+  nutrition: "n",
+  income: "i",
+  incomeMonths: "months",
+  portfolio: "p",
+  netWorthHistory: "nw",
+  goals: "goals",
+  school: "school",
+} as const satisfies Record<DataNeed, Exclude<keyof DashData, "loaded">>;
+
+function loadOne(userId: string, need: DataNeed): Promise<unknown> {
+  const ym = isoDate().slice(0, 7);
+  switch (need) {
+    case "workout":
+      return safe(getWorkoutSummary(userId));
+    case "nutrition":
+      return safe(getNutritionSummary(userId));
+    case "income":
+      return safe(getIncomeSummary(userId));
+    case "incomeMonths":
+      return safe(monthlySeries(userId, addMonths(ym, -11), ym));
+    case "portfolio":
+      return safe(getPortfolioSummary(userId));
+    case "netWorthHistory":
+      return safe(getNetWorthHistory(userId, 365));
+    case "goals":
+      return safe(listGoals(userId));
+    case "school":
+      return safe(getSchoolSummary(userId));
+  }
+}
+
+export type DashLoader = {
+  /** The data sets in `needs` (each loaded once, all started right away). Never rejects. */
+  pick: (needs: Iterable<DataNeed>) => Promise<DashData>;
+  /** Everything requested. */
+  all: Promise<DashData>;
+};
+
+/**
+ * Starts loading every requested data set at once, without waiting: the page streams each card as soon
+ * as its own data is ready instead of waiting for the slowest one.
+ */
+export function startDashData(userId: string, needs: Iterable<DataNeed>): DashLoader {
+  const requested = [...new Set(needs)];
+  const running = new Map(requested.map((n) => [n, loadOne(userId, n)] as const));
+  const pick = async (subset: Iterable<DataNeed>): Promise<DashData> => {
+    const out: DashData = { w: null, n: null, i: null, months: null, p: null, nw: null, goals: null, school: null, loaded: requested };
+    await Promise.all(
+      [...new Set(subset)].map(async (need) => {
+        const v = await running.get(need);
+        if (v != null) (out as Record<string, unknown>)[FIELD[need]] = v;
+      }),
+    );
+    return out;
+  };
+  return { pick, all: pick(requested) };
+}
+
 /** Loads only the requested data sets; anything not requested (or failing) is null. */
 export async function loadDashData(userId: string, needs: Iterable<DataNeed>): Promise<DashData> {
-  const n = new Set(needs);
-  const ym = isoDate().slice(0, 7);
-  const [w, nu, i, months, p, nw, goals, school] = await Promise.all([
-    n.has("workout") ? safe(getWorkoutSummary(userId)) : null,
-    n.has("nutrition") ? safe(getNutritionSummary(userId)) : null,
-    n.has("income") ? safe(getIncomeSummary(userId)) : null,
-    n.has("incomeMonths") ? safe(monthlySeries(userId, addMonths(ym, -11), ym)) : null,
-    n.has("portfolio") ? safe(getPortfolioSummary(userId)) : null,
-    n.has("netWorthHistory") ? safe(getNetWorthHistory(userId, 365)) : null,
-    n.has("goals") ? safe(listGoals(userId)) : null,
-    n.has("school") ? safe(getSchoolSummary(userId)) : null,
-  ]);
-  return { w, n: nu, i, months, p, nw, goals, school, loaded: [...n] };
+  return startDashData(userId, needs).all;
 }

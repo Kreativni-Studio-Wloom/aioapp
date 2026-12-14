@@ -1,19 +1,20 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { Suspense, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { motion } from "motion/react";
 import { Button, Field, Input, Select, buttonClass } from "@/components/ui";
 import { ConfirmButton, Segmented, Sheet, Spinner } from "@/components/ui/client";
 import { isoDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { SearchSkeleton } from "@/components/skeleton";
 import { CURRENCIES, EVENT_CATEGORIES, type TxKind } from "@/lib/income/constants";
 import type { PickerData, Tx } from "@/lib/income/service";
 import { deleteTransactionAction, saveTransaction } from "../actions";
 
 export type TxDefaults = Partial<{ kind: TxKind; sourceId: string; eventId: string; category: string; date: string }>;
 
-type Ctx = { openNew: (d?: TxDefaults) => void; openEdit: (tx: Tx) => void; data: PickerData };
+type Ctx = { openNew: (d?: TxDefaults) => void; openEdit: (tx: Tx) => void };
 const TxCtx = createContext<Ctx | null>(null);
 
 export function useTxSheet() {
@@ -24,13 +25,14 @@ export function useTxSheet() {
 
 type State = { open: false } | { open: true; tx?: Tx; defaults?: TxDefaults; key: number };
 
-export function TxSheetProvider({ data, children }: { data: PickerData; children: ReactNode }) {
+/** `data` (sources, events, categories for the pickers) is a promise: the page does not wait for it, only the open form does. */
+export function TxSheetProvider({ data, children }: { data: Promise<PickerData>; children: ReactNode }) {
   const [state, setState] = useState<State>({ open: false });
   const counter = useRef(0);
   const openNew = useCallback((defaults?: TxDefaults) => setState({ open: true, defaults, key: ++counter.current }), []);
   const openEdit = useCallback((tx: Tx) => setState({ open: true, tx, key: ++counter.current }), []);
   const close = useCallback(() => setState({ open: false }), []);
-  const value = useMemo(() => ({ openNew, openEdit, data }), [openNew, openEdit, data]);
+  const value = useMemo(() => ({ openNew, openEdit }), [openNew, openEdit]);
   const editing = state.open && state.tx;
 
   // `/income?add=1` (e.g. from the home dashboard) opens the add sheet right away
@@ -47,7 +49,11 @@ export function TxSheetProvider({ data, children }: { data: PickerData; children
     <TxCtx.Provider value={value}>
       {children}
       <Sheet open={state.open} onClose={close} title={editing ? "Upravit transakci" : "Nová transakce"}>
-        {state.open && <TxForm key={state.key} data={data} tx={state.tx} defaults={state.defaults} onDone={close} />}
+        {state.open && (
+          <Suspense fallback={<SearchSkeleton count={4} label="Načítám…" />}>
+            <TxFormLoader key={state.key} data={data} tx={state.tx} defaults={state.defaults} onDone={close} />
+          </Suspense>
+        )}
       </Sheet>
       {/* Floating add button */}
       <motion.button
@@ -94,6 +100,10 @@ export function AddTxButton({
 
 function eventCovers(e: { startDate: string; endDate: string | null }, date: string) {
   return e.startDate <= date && (e.endDate ?? e.startDate) >= date;
+}
+
+function TxFormLoader({ data, ...rest }: { data: Promise<PickerData>; tx?: Tx; defaults?: TxDefaults; onDone: () => void }) {
+  return <TxForm data={use(data)} {...rest} />;
 }
 
 function TxForm({ data, tx, defaults, onDone }: { data: PickerData; tx?: Tx; defaults?: TxDefaults; onDone: () => void }) {

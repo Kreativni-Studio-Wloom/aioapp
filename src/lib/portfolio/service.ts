@@ -742,20 +742,6 @@ export async function pricesStale(userId: string): Promise<boolean> {
   return rows.some((r) => !r.at || Date.now() - r.at.getTime() > STALE_PRICE_MS);
 }
 
-/**
- * Starts a price refresh if prices are stale and returns `{ job }` (never rejects), or null.
- * The caller owns the lifetime: in Next, pass the job to `after()` so it isn't cut off after the response.
- */
-export async function startRefreshIfStale(userId: string): Promise<{ job: Promise<void> } | null> {
-  if (!(await pricesStale(userId))) return null;
-  // wrapped in an object so `await` doesn't flatten (and thus wait for) the job
-  const job = refreshPrices(userId).then(
-    () => undefined,
-    (e) => console.error("refreshIfStale", e),
-  );
-  return { job };
-}
-
 export async function getPriceHistory(userId: string, assetId: string, days = 365) {
   const a = await ownedAsset(userId, assetId);
   if (!a) return [];
@@ -891,12 +877,17 @@ export type NetWorthPoint = { date: string; assetsCzk: number; liabilitiesCzk: n
 export async function snapshotNetWorth(userId: string, date: string = isoDate()): Promise<NetWorthPoint> {
   const o = await getPortfolioOverview(userId);
   if (o.fxMissing.length) throw new Error(`Snapshot čistého jmění přeskočen – chybí kurz ${o.fxMissing.join(", ")}`);
-  const values = { assetsCzk: o.totalCzk, liabilitiesCzk: o.liabilitiesCzk, netCzk: o.netWorthCzk };
+  return storeNetWorthSnapshot(userId, { date, assetsCzk: o.totalCzk, liabilitiesCzk: o.liabilitiesCzk, netCzk: o.netWorthCzk });
+}
+
+/** Upsert a snapshot computed elsewhere (e.g. from an overview the page already loaded). */
+export async function storeNetWorthSnapshot(userId: string, point: NetWorthPoint): Promise<NetWorthPoint> {
+  const { date, ...values } = point;
   await db
     .insert(t.netWorthSnapshots)
     .values({ userId, date, ...values })
     .onConflictDoUpdate({ target: [t.netWorthSnapshots.userId, t.netWorthSnapshots.date], set: values });
-  return { date, ...values };
+  return point;
 }
 
 export async function getNetWorthHistory(userId: string, days = 365): Promise<NetWorthPoint[]> {

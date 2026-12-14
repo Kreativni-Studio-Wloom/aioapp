@@ -1,13 +1,31 @@
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { AppShell } from "@/components/app-shell";
-import { requireUser } from "@/lib/auth";
+import { getUser } from "@/lib/auth";
 import { NAV_COOKIE, parseNavCookie } from "@/lib/nav-config";
 
+/** Signed-in label in the desktop sidebar. Streams in on its own so it never holds up the shell. */
+async function UserLabel() {
+  const user = await getUser();
+  return user ? <>{user.name ?? user.email}</> : null;
+}
+
+/**
+ * The shell (navigation + the page's skeleton) is sent right away: it does not wait for the user
+ * lookup. Signed-out visitors never get here (the proxy redirects them to /login) and every page
+ * still resolves the user itself with requireUser() before it reads any data.
+ */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const user = await requireUser();
   const nav = parseNavCookie((await cookies()).get(NAV_COOKIE)?.value);
   return (
-    <AppShell userLabel={user.name ?? user.email} nav={nav}>
+    <AppShell
+      userLabel={
+        <Suspense fallback={null}>
+          <UserLabel />
+        </Suspense>
+      }
+      nav={nav}
+    >
       {children}
     </AppShell>
   );

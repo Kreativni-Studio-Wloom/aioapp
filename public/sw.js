@@ -1,6 +1,6 @@
 /* AIO service worker: app-shell caching, offline fallback, web push. */
 // Bump VERSION whenever caching behaviour changes: activate() then drops every older cache.
-const VERSION = "aio-v2";
+const VERSION = "aio-v3";
 const STATIC = `${VERSION}-static`;
 const PAGES = `${VERSION}-pages`;
 // How long a page navigation may wait for the network before falling back to a cached copy.
@@ -14,8 +14,11 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
+    Promise.resolve(
+      // start page requests in parallel with booting this worker (saves its start-up time on every app launch)
+      self.registration.navigationPreload && self.registration.navigationPreload.enable().catch(() => {}),
+    )
+      .then(() => caches.keys())
       .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
@@ -64,13 +67,17 @@ self.addEventListener("fetch", (event) => {
 
   // pages: network first (with a timeout), fall back to last cached copy, then offline page
   if (req.mode === "navigate") {
-    const network = fetch(req).then((res) => {
-      if (res.ok) {
-        const copy = res.clone();
-        caches.open(PAGES).then((c) => c.put(req, copy));
-      }
-      return res;
-    });
+    // the request navigation preload already sent while this worker was starting, else a new one
+    const network = Promise.resolve(event.preloadResponse)
+      .catch(() => undefined)
+      .then((preloaded) => preloaded || fetch(req))
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(PAGES).then((c) => c.put(req, copy));
+        }
+        return res;
+      });
     event.respondWith(
       withTimeout(network, NAV_TIMEOUT_MS).catch(() =>
         caches.match(req).then(

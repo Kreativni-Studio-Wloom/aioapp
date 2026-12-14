@@ -1,17 +1,33 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { PageHeader } from "@/components/ui";
 import { SchoolNav, WarmSync } from "./_components/nav";
 import { schoolCtx } from "./_lib/server";
 
 export const metadata = { title: "Škola" };
 
-export default async function SchoolLayout({ children }: { children: ReactNode }) {
+/** Study name under the title; streams in, the header and tabs never wait for the SIS status. */
+async function Subtitle() {
   const { status, connected } = await schoolCtx();
   return (
-    <div>
-      <PageHeader title="Škola" subtitle={connected ? status.studyLabel || status.displayName || status.login : "SIS nepřipojen"} />
-      <SchoolNav />
+    <>
+      {connected ? status.studyLabel || status.displayName || status.login : "SIS nepřipojen"}
       {connected && <WarmSync />}
+    </>
+  );
+}
+
+export default function SchoolLayout({ children }: { children: ReactNode }) {
+  return (
+    <div>
+      <PageHeader
+        title="Škola"
+        subtitle={
+          <Suspense fallback={<span className="invisible">…</span>}>
+            <Subtitle />
+          </Suspense>
+        }
+      />
+      <SchoolNav />
       {children}
     </div>
   );
