@@ -34,7 +34,7 @@ export default async function ExamsPage({ searchParams }: { searchParams: Promis
       nowIso={new Date().toISOString()}
       mine={x.mine.map(toDTO)}
       past={x.past.map(toDTO)}
-      available={x.available.map((g) => ({ courseCode: g.courseCode, courseTitle: g.courseTitle, terms: g.terms.map(toDTO) }))}
+      available={x.available.map((g) => ({ courseCode: g.courseCode, courseCodes: g.courseCodes, courseTitle: g.courseTitle, terms: g.terms.map(toDTO) }))}
       passedCourses={x.passedCourses}
       watches={x.watches.map((w) => ({ id: w.id, kind: w.kind, target: w.target, label: w.label, autoRegister: w.autoAction === "register", active: w.active, lastCheckedAt: w.lastCheckedAt?.toISOString() ?? null }))}
       updatedMine={x.updated.mine}

@@ -890,7 +890,7 @@ export function semesterWeek(start: Date | null, d = new Date()) {
 export type ExamsView = {
   mine: ExamRow[];
   past: ExamRow[];
-  available: { courseCode: string | null; courseTitle: string | null; terms: ExamRow[] }[];
+  available: { courseCode: string | null; courseCodes: string[]; courseTitle: string | null; terms: ExamRow[] }[];
   passedCourses: string[];
   watches: WatchRow[];
   updated: { mine: Date | null; available: Date | null };
@@ -905,13 +905,17 @@ export async function getExams(userId: string): Promise<ExamsView> {
   // every upcoming term, my own included, so each course group shows which term I'm on
   const listed = rows.filter((r) => !r.start || r.start >= now);
   const groups = new Map<string, ExamsView["available"][number]>();
+  // group by title: SIS lists one course under several codes (e.g. JKB013 and the combined-study JKB013K)
   for (const r of listed) {
-    const k = r.courseCode ?? r.courseTitle ?? "?";
-    if (!groups.has(k)) groups.set(k, { courseCode: r.courseCode, courseTitle: r.courseTitle, terms: [] });
-    groups.get(k)!.terms.push(r);
+    const k = (r.courseTitle ?? r.courseCode ?? "?").trim().toLocaleLowerCase("cs");
+    if (!groups.has(k)) groups.set(k, { courseCode: r.courseCode, courseCodes: [], courseTitle: r.courseTitle, terms: [] });
+    const g = groups.get(k)!;
+    if (r.courseCode && !g.courseCodes.includes(r.courseCode)) g.courseCodes.push(r.courseCode);
+    g.terms.push(r);
   }
   const passed = new Set((await db.select({ c: t.sisResults.courseCode }).from(t.sisResults).where(and(eq(t.sisResults.userId, userId), eq(t.sisResults.passed, true)))).map((x) => x.c));
-  const available = [...groups.values()].sort((a, b) => Number(passed.has(a.courseCode ?? "")) - Number(passed.has(b.courseCode ?? "")) || (a.courseTitle ?? "").localeCompare(b.courseTitle ?? "", "cs"));
+  const isPassed = (g: ExamsView["available"][number]) => g.courseCodes.some((c) => passed.has(c));
+  const available = [...groups.values()].sort((a, b) => Number(isPassed(a)) - Number(isPassed(b)) || (a.courseTitle ?? "").localeCompare(b.courseTitle ?? "", "cs"));
   const last = await jobTimes(userId);
   const avail = await readCache(userId, "term_st2:zapsat");
   return {

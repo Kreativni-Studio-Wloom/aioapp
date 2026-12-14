@@ -33,7 +33,7 @@ export type ExamDTO = {
   registered: boolean;
 };
 export type WatchDTO = { id: string; kind: string; target: string; label: string | null; autoRegister: boolean; active: boolean; lastCheckedAt: string | null };
-type Group = { courseCode: string | null; courseTitle: string | null; terms: ExamDTO[] };
+type Group = { courseCode: string | null; courseCodes: string[]; courseTitle: string | null; terms: ExamDTO[] };
 
 type Flow =
   | { phase: "preparing"; action: SisActionKind; ztid: string }
@@ -84,9 +84,6 @@ export function ExamsClient({
   const activeWatches = watches.filter((w) => w.active);
   const watched = new Set(activeWatches.filter((w) => w.kind === "seat").map((w) => w.target));
   const courseWatched = new Set(activeWatches.filter((w) => w.kind === "new_term").map((w) => w.target));
-  // course code → my upcoming term (earliest), so the Vypsané list can show it per course
-  const myTermByCourse = new Map<string, ExamDTO>();
-  for (const m of mine) if (m.courseCode && !myTermByCourse.has(m.courseCode)) myTermByCourse.set(m.courseCode, m);
   const passed = new Set(passedCourses);
 
   async function begin(action: SisActionKind, ztid: string) {
@@ -171,7 +168,6 @@ export function ExamsClient({
             filter={filter}
             watched={watched}
             courseWatched={courseWatched}
-            myTermByCourse={myTermByCourse}
             passed={passed}
             now={now}
             busyZtid={busyZtid}
@@ -349,7 +345,6 @@ function Available({
   filter,
   watched,
   courseWatched,
-  myTermByCourse,
   passed,
   now,
   busyZtid,
@@ -360,7 +355,6 @@ function Available({
   filter: Filter;
   watched: Set<string>;
   courseWatched: Set<string>;
-  myTermByCourse: Map<string, ExamDTO>;
   passed: Set<string>;
   now: number;
   busyZtid: string | null;
@@ -370,7 +364,8 @@ function Available({
   const router = useRouter();
   const [, start] = useTransition();
   const shown = groups
-    .filter((g) => filter !== "open" || !(g.courseCode && myTermByCourse.has(g.courseCode)))
+    .map((g) => ({ ...g, my: g.terms.find((e) => e.registered) }))
+    .filter((g) => filter !== "open" || !g.my)
     .map((g) => ({ ...g, terms: g.terms.filter((e) => (filter === "free" ? !isFull(e) || e.registered : filter === "watched" ? watched.has(e.ztid) : true)) }))
     .filter((g) => g.terms.length);
   if (!groups.length) return <Empty title="Žádné vypsané termíny">Až se u tvých předmětů nějaké vypíšou, uvidíš je tady. Můžeš zapnout hlídání nových termínů.</Empty>;
@@ -379,9 +374,9 @@ function Available({
   return (
     <div className="space-y-3">
       {shown.map((g, gi) => {
-        const my = g.courseCode ? myTermByCourse.get(g.courseCode) : undefined;
+        const my = g.my;
         const myTerm = !!my;
-        const done = !!g.courseCode && passed.has(g.courseCode);
+        const done = g.courseCodes.some((c) => passed.has(c));
         const others = g.terms.filter((e) => !e.registered).length;
         return (
           <details key={g.courseCode ?? g.courseTitle} open={gi < 3 || filter !== "all"} className={cn("group rounded-2xl bg-card", myTerm && "ring-1 ring-line-strong")}>
@@ -392,7 +387,7 @@ function Available({
                   {done && <Badge tone="pos">splněno</Badge>}
                 </div>
                 <div className="num text-xs text-subtle">
-                  {g.courseCode} · {others} {plural(others, "další termín", "další termíny", "dalších termínů")}
+                  {g.courseCodes.join(", ") || g.courseCode} · {others} {plural(others, "další termín", "další termíny", "dalších termínů")}
                 </div>
                 {my && (
                   <div className="num mt-1.5 flex items-center gap-1.5 text-sm font-medium">
