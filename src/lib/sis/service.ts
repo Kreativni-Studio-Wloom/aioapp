@@ -891,6 +891,7 @@ export type ExamsView = {
   mine: ExamRow[];
   past: ExamRow[];
   available: { courseCode: string | null; courseTitle: string | null; terms: ExamRow[] }[];
+  passedCourses: string[];
   watches: WatchRow[];
   updated: { mine: Date | null; available: Date | null };
   availableError: string | null;
@@ -901,7 +902,8 @@ export async function getExams(userId: string): Promise<ExamsView> {
   const now = new Date();
   const mine = rows.filter((r) => r.registered && (!r.start || r.start >= new Date(now.getTime() - 3 * HOUR)));
   const past = rows.filter((r) => r.registered && r.start && r.start < new Date(now.getTime() - 3 * HOUR)).reverse();
-  const listed = rows.filter((r) => r.source === "list" || !r.registered).filter((r) => !r.start || r.start >= now);
+  // every upcoming term, my own included, so each course group shows which term I'm on
+  const listed = rows.filter((r) => !r.start || r.start >= now);
   const groups = new Map<string, ExamsView["available"][number]>();
   for (const r of listed) {
     const k = r.courseCode ?? r.courseTitle ?? "?";
@@ -916,6 +918,7 @@ export async function getExams(userId: string): Promise<ExamsView> {
     mine,
     past,
     available,
+    passedCourses: [...passed].filter((c): c is string => !!c),
     watches: await listWatches(userId),
     updated: { mine: last.myExams ? new Date(last.myExams) : null, available: avail?.fetchedAt ?? null },
     availableError: avail?.error ?? null,

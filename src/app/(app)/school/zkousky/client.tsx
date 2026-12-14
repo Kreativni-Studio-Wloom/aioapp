@@ -41,6 +41,7 @@ type Flow =
   | { phase: "preview" | "executing"; action: SisActionKind; ztid: string; preview: ActionPreview }
   | { phase: "done"; action: SisActionKind; ztid: string; preview: ActionPreview; ok: boolean; text: string };
 
+type Filter = "all" | "open" | "free" | "watched";
 const isFull = (e: ExamDTO) => e.capacity != null && e.capacity > 0 && (e.enrolled ?? 0) >= e.capacity;
 const title = (e: ExamDTO) => e.courseTitle ?? e.courseCode ?? "Zkouška";
 
@@ -50,6 +51,7 @@ export function ExamsClient({
   mine,
   past,
   available,
+  passedCourses,
   watches,
   updatedMine,
   updatedAvailable,
@@ -60,6 +62,7 @@ export function ExamsClient({
   mine: ExamDTO[];
   past: ExamDTO[];
   available: Group[];
+  passedCourses: string[];
   watches: WatchDTO[];
   updatedMine: Date | null;
   updatedAvailable: Date | null;
@@ -68,7 +71,7 @@ export function ExamsClient({
   const router = useRouter();
   const now = new Date(nowIso).getTime();
   const [tab, setTabState] = useState<Tab>(initialTab);
-  const [filter, setFilter] = useState<"all" | "free" | "watched">("all");
+  const [filter, setFilter] = useState<Filter>("all");
   const [flow, setFlow] = useState<Flow | null>(null);
   const [detail, setDetail] = useState<ExamDTO | null>(null);
   const [watchFor, setWatchFor] = useState<ExamDTO | null>(null);
@@ -81,7 +84,10 @@ export function ExamsClient({
   const activeWatches = watches.filter((w) => w.active);
   const watched = new Set(activeWatches.filter((w) => w.kind === "seat").map((w) => w.target));
   const courseWatched = new Set(activeWatches.filter((w) => w.kind === "new_term").map((w) => w.target));
-  const registeredCourses = new Set(mine.map((m) => m.courseCode).filter(Boolean));
+  // course code → my upcoming term (earliest), so the Vypsané list can show it per course
+  const myTermByCourse = new Map<string, ExamDTO>();
+  for (const m of mine) if (m.courseCode && !myTermByCourse.has(m.courseCode)) myTermByCourse.set(m.courseCode, m);
+  const passed = new Set(passedCourses);
 
   async function begin(action: SisActionKind, ztid: string) {
     setDetail(null);
@@ -154,6 +160,7 @@ export function ExamsClient({
               layoutId="school-exam-filter"
               options={[
                 { value: "all", label: "Vše" },
+                { value: "open", label: "Bez přihlášení" },
                 { value: "free", label: "Volné" },
                 { value: "watched", label: "Hlídané" },
               ]}
@@ -164,7 +171,8 @@ export function ExamsClient({
             filter={filter}
             watched={watched}
             courseWatched={courseWatched}
-            registeredCourses={registeredCourses}
+            myTermByCourse={myTermByCourse}
+            passed={passed}
             now={now}
             busyZtid={busyZtid}
             onAction={begin}
@@ -341,17 +349,19 @@ function Available({
   filter,
   watched,
   courseWatched,
-  registeredCourses,
+  myTermByCourse,
+  passed,
   now,
   busyZtid,
   onAction,
   onWatch,
 }: {
   groups: Group[];
-  filter: "all" | "free" | "watched";
+  filter: Filter;
   watched: Set<string>;
   courseWatched: Set<string>;
-  registeredCourses: Set<string | null>;
+  myTermByCourse: Map<string, ExamDTO>;
+  passed: Set<string>;
   now: number;
   busyZtid: string | null;
   onAction: (a: SisActionKind, ztid: string) => void;
@@ -360,22 +370,36 @@ function Available({
   const router = useRouter();
   const [, start] = useTransition();
   const shown = groups
-    .map((g) => ({ ...g, terms: g.terms.filter((e) => (filter === "free" ? !isFull(e) : filter === "watched" ? watched.has(e.ztid) : true)) }))
+    .filter((g) => filter !== "open" || !(g.courseCode && myTermByCourse.has(g.courseCode)))
+    .map((g) => ({ ...g, terms: g.terms.filter((e) => (filter === "free" ? !isFull(e) || e.registered : filter === "watched" ? watched.has(e.ztid) : true)) }))
     .filter((g) => g.terms.length);
   if (!groups.length) return <Empty title="Žádné vypsané termíny">Až se u tvých předmětů nějaké vypíšou, uvidíš je tady. Můžeš zapnout hlídání nových termínů.</Empty>;
-  if (!shown.length) return <Empty title={filter === "watched" ? "Nic nehlídáš" : "Žádný volný termín"} />;
+  if (!shown.length)
+    return <Empty title={filter === "watched" ? "Nic nehlídáš" : filter === "open" ? "Všude máš termín" : "Žádný volný termín"}>{filter === "open" ? "U všech předmětů s vypsanými termíny už jsi přihlášený." : undefined}</Empty>;
   return (
     <div className="space-y-3">
       {shown.map((g, gi) => {
-        const myTerm = g.courseCode ? registeredCourses.has(g.courseCode) : false;
+        const my = g.courseCode ? myTermByCourse.get(g.courseCode) : undefined;
+        const myTerm = !!my;
+        const done = !!g.courseCode && passed.has(g.courseCode);
+        const others = g.terms.filter((e) => !e.registered).length;
         return (
-          <details key={g.courseCode ?? g.courseTitle} open={gi < 3 || filter !== "all"} className="group rounded-2xl bg-card">
+          <details key={g.courseCode ?? g.courseTitle} open={gi < 3 || filter !== "all"} className={cn("group rounded-2xl bg-card", myTerm && "ring-1 ring-line-strong")}>
             <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
               <div className="min-w-0">
-                <div className="font-medium leading-snug">{g.courseTitle ?? g.courseCode}</div>
-                <div className="text-xs text-subtle">
-                  {g.courseCode} · {g.terms.length} {plural(g.terms.length, "termín", "termíny", "termínů")}
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className={cn("font-medium leading-snug", done && "text-muted")}>{g.courseTitle ?? g.courseCode}</span>
+                  {done && <Badge tone="pos">splněno</Badge>}
                 </div>
+                <div className="num text-xs text-subtle">
+                  {g.courseCode} · {others} {plural(others, "další termín", "další termíny", "dalších termínů")}
+                </div>
+                {my && (
+                  <div className="num mt-1.5 flex items-center gap-1.5 text-sm font-medium">
+                    <Check className="h-3.5 w-3.5 shrink-0" />
+                    Přihlášen{my.start ? ` · ${czDate(my.start)} · ${hm(my.start)}` : ""}
+                  </div>
+                )}
               </div>
               <ChevronDown className="h-4 w-4 shrink-0 text-muted transition-transform group-open:rotate-180" />
             </summary>
@@ -384,9 +408,10 @@ function Available({
                 const full = isFull(e);
                 const future = e.registerFrom && new Date(e.registerFrom).getTime() > now;
                 return (
-                  <div key={e.ztid} className="border-t border-line py-3">
+                  <div key={e.ztid} className={cn("border-t border-line py-3", e.registered && "-mx-4 border-l-2 border-l-fg bg-card-hover pl-[14px] pr-4")}>
                     <div className="flex items-center justify-between gap-3">
                       <div className={cn("min-w-0", full && !e.registered && "text-muted")}>
+                        {e.registered && <div className="mb-0.5 text-xs font-semibold uppercase tracking-wide">Tvůj termín</div>}
                         <div className="num text-[15px] font-medium">
                           {e.start ? `${czDate(e.start)} · ${hm(e.start)}` : "bez data"}
                           {e.room ? ` · ${e.room}` : ""}
