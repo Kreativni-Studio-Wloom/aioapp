@@ -7,6 +7,7 @@ import { Input } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { MUSCLES, equipmentLabel, muscleLabel } from "@/lib/workout/constants";
 import type { ExerciseDTO } from "@/lib/workout/service";
+import { matchesExerciseQuery } from "@/lib/workout/exercise-search";
 
 export const normalizeText = (s: string) =>
   s
@@ -16,13 +17,7 @@ export const normalizeText = (s: string) =>
     .trim();
 
 export function filterExercises(list: ExerciseDTO[], q: string, muscle: string | null) {
-  const terms = normalizeText(q).split(/\s+/).filter(Boolean);
-  return list.filter((e) => {
-    if (muscle && e.primaryMuscle !== muscle) return false;
-    if (!terms.length) return true;
-    const hay = normalizeText(`${e.name} ${muscleLabel(e.primaryMuscle)} ${equipmentLabel(e.equipment)}`);
-    return terms.every((t) => hay.includes(t));
-  });
+  return list.filter((e) => (!muscle || e.primaryMuscle === muscle) && matchesExerciseQuery(e, q));
 }
 
 export function MuscleChips({ value, onChange }: { value: string | null; onChange: (m: string | null) => void }) {

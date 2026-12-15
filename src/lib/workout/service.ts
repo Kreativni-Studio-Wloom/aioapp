@@ -4,6 +4,7 @@ import type { Equipment } from "@/db/schema";
 import { addDays, isoDate } from "@/lib/format";
 import { bestSet, e1rm, roundTo } from "./calc";
 import { PROGRAM_TEMPLATES } from "./templates";
+import { matchesExerciseQuery } from "./exercise-search";
 
 /* ───────────────────────────── Errors & helpers ───────────────────────────── */
 
@@ -79,17 +80,11 @@ export const normalize = (s: string) =>
     .replace(/[̀-ͯ]/g, "")
     .trim();
 
-/** Built-in + the user's custom exercises, optionally filtered (diacritics-insensitive) by name/muscle. */
+/** Built-in + the user's custom exercises, optionally filtered by Czech or English name / muscle / equipment. */
 export async function listExercises(userId: string, q?: string): Promise<ExerciseDTO[]> {
   const rows = await db.select().from(t.exercises).where(visibleTo(userId)).orderBy(asc(t.exercises.name));
   let list = rows.map(toExercise);
-  if (q && q.trim()) {
-    const terms = normalize(q).split(/\s+/);
-    list = list.filter((e) => {
-      const hay = normalize(`${e.name} ${e.primaryMuscle} ${e.equipment}`);
-      return terms.every((term) => hay.includes(term));
-    });
-  }
+  if (q && q.trim()) list = list.filter((e) => matchesExerciseQuery(e, q));
   return list;
 }
 
