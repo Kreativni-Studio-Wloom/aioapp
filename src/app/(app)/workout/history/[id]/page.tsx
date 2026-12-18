@@ -8,6 +8,7 @@ import { fmtVolume } from "@/lib/workout/calc";
 import { equipmentLabel, muscleLabel } from "@/lib/workout/constants";
 import { getWorkout } from "@/lib/workout/service";
 import { DeleteWorkoutButton } from "./delete-button";
+import { ExName } from "@/components/exercise-name";
 
 export default async function WorkoutDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -40,7 +41,9 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
               <div key={pr.exerciseId} className="num flex items-center justify-between gap-3 text-sm">
                 <span className="flex min-w-0 items-center gap-2">
                   <Trophy className="h-4 w-4 shrink-0 text-muted" />
-                  <span className="truncate">{pr.exerciseName}</span>
+                  <span className="truncate">
+                    <ExName name={pr.exerciseName} />
+                  </span>
                 </span>
                 <span className="shrink-0 font-medium">
                   {pr.kind === "weight" ? `${num(pr.value, 2)} kg × ${pr.reps}` : `1RM ${num(pr.value, 1)} kg`}
@@ -58,7 +61,9 @@ export default async function WorkoutDetailPage({ params }: { params: Promise<{ 
           <Card key={`${ex.order}:${ex.exerciseId}`}>
             <div className="flex items-start justify-between gap-3">
               <Link href={`/workout/exercises/${ex.exerciseId}`} className="min-w-0 hover:underline">
-                <div className="truncate font-medium">{ex.exerciseName}</div>
+                <div className="truncate font-medium">
+                  <ExName name={ex.exerciseName} />
+                </div>
                 <div className="text-xs text-muted">
                   {muscleLabel(ex.primaryMuscle)} · {equipmentLabel(ex.equipment)}
                 </div>

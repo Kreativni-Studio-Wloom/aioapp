@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { MUSCLES, equipmentLabel, muscleLabel } from "@/lib/workout/constants";
 import type { ExerciseDTO } from "@/lib/workout/service";
 import { matchesExerciseQuery } from "@/lib/workout/exercise-search";
+import { ExName } from "@/components/exercise-name";
 
 export const normalizeText = (s: string) =>
   s
@@ -78,7 +79,9 @@ export function ExercisePicker({
             className="flex min-h-12 w-full items-center justify-between gap-3 border-b border-line py-2.5 text-left last:border-0 hover:bg-card"
           >
             <span className="min-w-0">
-              <span className="block truncate font-medium">{e.name}</span>
+              <span className="block truncate font-medium">
+                <ExName name={e.name} />
+              </span>
               <span className="block truncate text-xs text-muted">
                 {muscleLabel(e.primaryMuscle)} · {equipmentLabel(e.equipment)}
                 {e.isCustom ? " · vlastní" : ""}

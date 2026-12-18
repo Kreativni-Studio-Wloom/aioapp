@@ -19,6 +19,7 @@ import { applyPending, clearQueueError, enqueue, flush, queueErrorSnapshot, queu
 import { primeAlerts, useRestTimer } from "./rest-timer";
 import { PlateCalculator } from "./plates";
 import { FinishSummary } from "./summary";
+import { ExName, useExName } from "@/components/exercise-name";
 
 type Group = { key: string; order: number; exerciseId: string; sets: WorkoutSetDTO[] };
 
@@ -48,6 +49,7 @@ function useNow(intervalMs: number) {
 }
 
 export function Session({ data, exercises: library }: { data: SessionData; exercises: ExerciseDTO[] }) {
+  const exName = useExName();
   const router = useRouter();
   const workoutId = data.workout.id;
   const [initial] = useState(() => applyPending(workoutId, data.sets));
@@ -156,7 +158,7 @@ export function Session({ data, exercises: library }: { data: SessionData; exerc
       if (!s.isWarmup) {
         const target = targets[s.exerciseId];
         const seconds = target?.restSeconds ?? data.defaultRestSeconds;
-        timer.startRest(seconds, exInfo[s.exerciseId]?.name ?? "");
+        timer.startRest(seconds, exName(exInfo[s.exerciseId]?.name ?? ""));
       }
     }
   };
@@ -579,7 +581,7 @@ function ExerciseCard({
     <section id={`ex-${group.key}`} className={cn("scroll-mt-32 rounded-2xl bg-card transition-opacity", allDone && "opacity-80")}>
       <div className="flex items-start gap-2 px-4 pt-4">
         <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[17px] font-semibold leading-tight">{info?.name ?? "Cvik"}</h3>
+          <h3 className="truncate text-[17px] font-semibold leading-tight">{info?.name ? <ExName name={info.name} /> : "Cvik"}</h3>
           <div className="mt-0.5 truncate text-xs text-muted">
             {info ? `${muscleLabel(info.primaryMuscle)} · ${equipmentLabel(info.equipment)}` : ""}
             {target ? ` · cíl ${target.sets}× ${target.repMin === target.repMax ? target.repMin : `${target.repMin}–${target.repMax}`}` : ""}

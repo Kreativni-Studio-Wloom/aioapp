@@ -7,6 +7,7 @@ import { AnimatedNumber } from "@/components/ui/client";
 import { duration } from "@/lib/format";
 import { fmtKg } from "@/lib/workout/calc";
 import type { WorkoutFinishSummary } from "@/lib/workout/service";
+import { ExName } from "@/components/exercise-name";
 
 // Deterministic "confetti" burst (monochrome squares/circles flying out from the badge).
 const PARTICLES = Array.from({ length: 22 }, (_, i) => {
@@ -77,7 +78,9 @@ export function FinishSummary({ summary, onDone, onDetail }: { summary: WorkoutF
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: 0.7 + i * 0.08 }}
               >
-                <span className="truncate">{pr.exerciseName}</span>
+                <span className="truncate">
+                  <ExName name={pr.exerciseName} />
+                </span>
                 <span className="shrink-0 font-medium">
                   {pr.kind === "weight" ? `${fmtKg(pr.value)} kg × ${pr.reps}` : `1RM ${fmtKg(pr.value)} kg`}
                   <span className="ml-1.5 text-pos">+{fmtKg(Math.round((pr.value - pr.previous) * 10) / 10)}</span>

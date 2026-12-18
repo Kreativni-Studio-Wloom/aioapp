@@ -36,3 +36,14 @@ describe("exercise search (Czech + English)", () => {
     assert.ok(!find("row").includes("Stahování horní kladky úzkým úchopem"));
   });
 });
+
+describe("English exercise names", () => {
+  it("translates built-ins and custom variants", async () => {
+    const { englishExerciseName: en } = await import("./exercise-name");
+    assert.equal(en("Bulharský dřep"), "Bulgarian Split Squat");
+    assert.equal(en("Zakopávání vsedě"), "Seated Leg Curl");
+    assert.equal(en("Stahování horní kladky jednoručně"), "Single-Arm Lat Pulldown");
+    assert.equal(en("Můj vlastní cvik"), "Můj vlastní cvik");
+    for (const e of BUILTIN_EXERCISES) assert.notEqual(en(e.name), "", e.name);
+  });
+});

@@ -6,12 +6,13 @@ import { Card, PageHeader, SectionTitle, Row, LinkButton } from "@/components/ui
 import { dateLabel } from "@/lib/format";
 import { aiModel, availableProviders, currentProvider, PROVIDER_LABEL } from "@/lib/ai";
 import { logout } from "../../(auth)/actions";
-import { AccountForm, PasswordForm, ThemeSwitch, AiProviderSwitch, ApiKeys, PushToggle, SignOutOthers, InstallHelp, DeleteAccount } from "./client";
+import { AccountForm, PasswordForm, ThemeSwitch, ExerciseLangSwitch, AiProviderSwitch, ApiKeys, PushToggle, SignOutOthers, InstallHelp, DeleteAccount } from "./client";
 import { LegalLinks } from "@/components/legal-links";
 import { PasskeyManager } from "@/components/passkeys";
 import { supabasePublic } from "@/lib/supabase";
 import { NAV_COOKIE, parseNavCookie } from "@/lib/nav-config";
 import { NavEditor } from "./nav-editor";
+import { EXERCISE_LANG_COOKIE, parseExerciseLang } from "@/lib/workout/exercise-name";
 import { SchoolSettings } from "./school";
 
 export const metadata = { title: "Nastavení" };
@@ -30,6 +31,7 @@ export default async function SettingsPage() {
   const jar = await cookies();
   const theme = jar.get("theme")?.value === "light" ? "light" : "dark";
   const nav = parseNavCookie(jar.get(NAV_COOKIE)?.value);
+  const exLang = parseExerciseLang(jar.get(EXERCISE_LANG_COOKIE)?.value);
 
   return (
     <div>
@@ -47,6 +49,13 @@ export default async function SettingsPage() {
           <div className="text-sm text-muted">Černobílý, tmavý nebo světlý</div>
         </div>
         <ThemeSwitch theme={theme} />
+      </Card>
+      <Card className="mt-3 flex items-center justify-between gap-3">
+        <div>
+          <div className="font-medium">Názvy cviků</div>
+          <div className="text-sm text-muted">Česky, nebo nativně anglicky (Bulgarian Split Squat, Lat Pulldown…)</div>
+        </div>
+        <ExerciseLangSwitch lang={exLang} />
       </Card>
 
       <SectionTitle>Navigace</SectionTitle>

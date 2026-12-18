@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, BookOpen, CalendarDays, History, ListChecks, Play, Scale, Sparkles, TrendingDown } from "lucide-react";
+import { ArrowRight, Check, BookOpen, CalendarDays, History, ListChecks, Play, Scale, Sparkles, TrendingDown } from "lucide-react";
 import { Badge, Card, CardLink, Empty, Field, Input, LinkButton, PageHeader, SectionTitle, Select, Stat } from "@/components/ui";
 import { SubmitButton } from "@/components/ui/client";
 import { requireUser } from "@/lib/auth";
@@ -11,6 +11,7 @@ import { startWorkoutAction } from "./actions";
 import { WorkoutList } from "./_components/workout-list";
 import { ActionForm } from "./_components/action-form";
 import { WeekPlanCard } from "./_components/week-plan";
+import { ExName } from "@/components/exercise-name";
 
 export default async function WorkoutHome() {
   const user = await requireUser();
@@ -63,19 +64,27 @@ export default async function WorkoutHome() {
                 {plan.restDay
                   ? "Dnes volno · další v pořadí"
                   : plan.reason === "weekday"
-                    ? `Dnes · ${WEEKDAYS_LONG_CS[plan.weekday - 1]}${plan.movedThisWeek ? " · přesunuto" : ""}`
+                    ? `Dnes · ${WEEKDAYS_LONG_CS[plan.weekday - 1]}${plan.movedThisWeek ? " · přesunuto" : ""}${plan.doneToday ? " · odjeto" : ""}`
                     : "Další v pořadí"}
               </div>
               <div className="mt-1 truncate text-2xl font-semibold tracking-tight">{plan.day.name}</div>
               <div className="truncate text-sm text-muted">{plan.programName}</div>
             </div>
-            <Badge>{plan.day.exercises.length} cviků</Badge>
+            {plan.doneToday ? (
+              <Badge className="gap-1">
+                <Check className="h-3.5 w-3.5" /> Hotovo
+              </Badge>
+            ) : (
+              <Badge>{plan.day.exercises.length} cviků</Badge>
+            )}
           </div>
-          {plan.day.exercises.length > 0 && (
+          {!plan.doneToday && plan.day.exercises.length > 0 && (
             <ul className="mt-4 space-y-1.5 text-sm">
               {plan.day.exercises.slice(0, 6).map((e) => (
                 <li key={e.id} className="flex justify-between gap-3">
-                  <span className="truncate text-fg-soft">{e.exerciseName}</span>
+                  <span className="truncate text-fg-soft">
+                    <ExName name={e.exerciseName} />
+                  </span>
                   <span className="num shrink-0 text-muted">
                     {e.sets} × {e.repMin === e.repMax ? e.repMin : `${e.repMin}–${e.repMax}`}
                   </span>
@@ -84,7 +93,20 @@ export default async function WorkoutHome() {
               {plan.day.exercises.length > 6 && <li className="text-xs text-subtle">+ {plan.day.exercises.length - 6} dalších</li>}
             </ul>
           )}
-          {!active && (
+          {plan.doneToday && <div className="mt-4 text-sm text-muted">Dnešní trénink máš za sebou. Další den programu se nabídne podle rozpisu.</div>}
+          {plan.doneToday && !active && (
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+              <LinkButton href={`/workout/history/${plan.doneToday.workoutId}`} size="lg" className="flex-1">
+                <Check className="h-5 w-5" /> Zobrazit trénink
+              </LinkButton>
+              <ActionForm action={startWorkoutAction}>
+                <SubmitButton size="lg" variant="secondary" className="w-full">
+                  Prázdný trénink
+                </SubmitButton>
+              </ActionForm>
+            </div>
+          )}
+          {!plan.doneToday && !active && (
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
               <ActionForm action={startWorkoutAction} wrapClassName="flex-1">
                 <input type="hidden" name="programDayId" value={plan.day.id} />
@@ -176,7 +198,9 @@ export default async function WorkoutHome() {
                   <TrendingDown className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="truncate font-medium">{s.exerciseName}</div>
+                      <div className="truncate font-medium">
+                        <ExName name={s.exerciseName} />
+                      </div>
                       <Badge>{s.sessions}× bez zlepšení</Badge>
                     </div>
                     <div className="num mt-0.5 text-xs text-muted">

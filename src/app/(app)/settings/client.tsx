@@ -16,6 +16,7 @@ import type { AiProvider } from "@/lib/ai";
 import {
   setAiProvider,
   setTheme,
+  setExerciseLang,
   updateAccount,
   changePassword,
   createApiKey,
@@ -95,6 +96,25 @@ export function ThemeSwitch({ theme }: { theme: "dark" | "light" }) {
       options={[
         { value: "dark", label: "Tmavý" },
         { value: "light", label: "Světlý" },
+      ]}
+    />
+  );
+}
+
+export function ExerciseLangSwitch({ lang }: { lang: "cs" | "en" }) {
+  const [value, setValue] = useState(lang);
+  const [, start] = useTransition();
+  return (
+    <Segmented
+      layoutId="exlang"
+      value={value}
+      onChange={(v) => {
+        setValue(v);
+        start(() => setExerciseLang(v));
+      }}
+      options={[
+        { value: "cs", label: "Česky" },
+        { value: "en", label: "English" },
       ]}
     />
   );

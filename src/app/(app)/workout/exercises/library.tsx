@@ -12,6 +12,7 @@ import type { Equipment } from "@/db/schema";
 import { ExerciseAnimation } from "@/components/exercise-animation";
 import { createExerciseAction } from "../actions";
 import { MuscleChips, filterExercises } from "../_components/exercise-picker";
+import { ExName } from "@/components/exercise-name";
 
 export function ExerciseLibrary({ exercises }: { exercises: ExerciseDTO[] }) {
   const [q, setQ] = useState("");
@@ -43,7 +44,9 @@ export function ExerciseLibrary({ exercises }: { exercises: ExerciseDTO[] }) {
           >
             <ExerciseAnimation exercise={e} mode="hover" className="h-11 w-[58px] shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="truncate font-medium">{e.name}</div>
+              <div className="truncate font-medium">
+                <ExName name={e.name} />
+              </div>
               <div className="truncate text-xs text-muted">
                 {muscleLabel(e.primaryMuscle)}
                 {e.secondaryMuscles.length ? ` + ${e.secondaryMuscles.map(muscleLabel).join(", ")}` : ""}

@@ -17,6 +17,7 @@ import type { PortfolioSummary } from "@/lib/portfolio/summary";
 import type { NetWorthPoint } from "@/lib/portfolio/service";
 import type { GoalDTO } from "@/lib/goals/service";
 import type { SchoolSummary } from "@/lib/sis/summary";
+import { ExName } from "@/components/exercise-name";
 
 export type DashData = {
   w: WorkoutSummary | null;
@@ -249,7 +250,12 @@ function WorkoutBody({ w, o, small }: { w: WorkoutSummary; o: WidgetOpts; small:
             return w.stagnating.length > 0 ? (
               <div key={b} className="flex items-center gap-2 text-sm text-fg-soft">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span className="truncate">Stagnace: {w.stagnating.map((s) => s.exerciseName).join(", ")}</span>
+                <span className="truncate">Stagnace: {w.stagnating.map((s, i) => (
+                  <span key={s.exerciseName}>
+                    {i > 0 && ", "}
+                    <ExName name={s.exerciseName} />
+                  </span>
+                ))}</span>
               </div>
             ) : null;
         }

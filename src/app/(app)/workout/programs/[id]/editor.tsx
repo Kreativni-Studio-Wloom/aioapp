@@ -27,6 +27,7 @@ import {
 import { ActionForm } from "../../_components/action-form";
 import { ExercisePicker } from "../../_components/exercise-picker";
 import { SwapSheet } from "../../_components/swap-sheet";
+import { ExName } from "@/components/exercise-name";
 
 type Day = ProgramDTO["days"][number];
 
@@ -364,7 +365,9 @@ function ExerciseRow({
         </div>
         <button className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left" onClick={() => setOpen((o) => !o)}>
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{pe.exerciseName}</span>
+            <span className="block truncate font-medium">
+              <ExName name={pe.exerciseName} />
+            </span>
             <span className="num block truncate text-xs text-muted">
               {pe.sets} × {pe.repMin === pe.repMax ? pe.repMin : `${pe.repMin}–${pe.repMax}`}
               {pe.restSeconds ? ` · pauza ${pe.restSeconds} s` : ""}

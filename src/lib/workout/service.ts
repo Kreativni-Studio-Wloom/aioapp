@@ -710,7 +710,27 @@ export async function getTodayPlan(userId: string) {
     day = program.days[(idx + 1) % program.days.length];
   }
   const restDay = reason === "next" && program.days.some((d) => effectiveWeekday(d, ov) != null);
-  return { programId: program.id, programName: program.name, day, reason, restDay, weekday: wd, movedThisWeek: moved };
+  // Today's planned day already done → the card shows it as finished instead of offering it again.
+  let doneToday: { workoutId: string } | null = null;
+  if (reason === "weekday") {
+    const today = isoDate();
+    const [w] = await db
+      .select({ id: t.workouts.id })
+      .from(t.workouts)
+      .where(
+        and(
+          eq(t.workouts.userId, userId),
+          eq(t.workouts.programDayId, day.id),
+          isNotNull(t.workouts.finishedAt),
+          gte(t.workouts.startedAt, pragueDayStart(today)),
+          lt(t.workouts.startedAt, pragueDayStart(addDays(today, 1))),
+        ),
+      )
+      .orderBy(desc(t.workouts.startedAt))
+      .limit(1);
+    if (w) doneToday = { workoutId: w.id };
+  }
+  return { programId: program.id, programName: program.name, day, reason, restDay, weekday: wd, movedThisWeek: moved, doneToday };
 }
 
 /* ───────────────────────────────── Workouts ───────────────────────────────── */

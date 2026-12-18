@@ -9,6 +9,9 @@ import { getAlternatives, getExerciseHistory } from "@/lib/workout/service";
 import { TrendChart, VolumeBars } from "../../_components/charts";
 import { ExerciseAnimation } from "@/components/exercise-animation";
 import { DeleteExerciseButton } from "./delete-button";
+import { ExName } from "@/components/exercise-name";
+import { cookies } from "next/headers";
+import { EXERCISE_LANG_COOKIE, exerciseName, parseExerciseLang } from "@/lib/workout/exercise-name";
 
 export default async function ExercisePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,7 +27,7 @@ export default async function ExercisePage({ params }: { params: Promise<{ id: s
   return (
     <>
       <PageHeader
-        title={exercise.name}
+        title={exerciseName(exercise.name, parseExerciseLang((await cookies()).get(EXERCISE_LANG_COOKIE)?.value))}
         subtitle={`${muscleLabel(exercise.primaryMuscle)} · ${equipmentLabel(exercise.equipment)} · ${patternLabel(exercise.pattern)}`}
         back="/workout/exercises"
         action={exercise.isCustom ? <DeleteExerciseButton id={exercise.id} /> : undefined}
@@ -123,7 +126,9 @@ export default async function ExercisePage({ params }: { params: Promise<{ id: s
             {alternatives.map((a) => (
               <Link key={a.id} href={`/workout/exercises/${a.id}`} className="flex items-center justify-between gap-3 border-b border-line px-4 py-3 last:border-0 hover:bg-card-hover">
                 <span className="min-w-0">
-                  <span className="block truncate font-medium">{a.name}</span>
+                  <span className="block truncate font-medium">
+                    <ExName name={a.name} />
+                  </span>
                   <span className="block text-xs text-muted">
                     {a.match === "pattern_muscle" ? "Stejný pohyb i sval" : a.match === "muscle" ? "Stejný sval" : "Stejný pohyb"}
                   </span>
