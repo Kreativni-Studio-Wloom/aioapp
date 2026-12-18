@@ -37,7 +37,7 @@ export default async function ResultsPage() {
 
       {r.semesters.length ? (
         r.semesters.map((sem) => (
-          <section key={sem.key}>
+          <section key={sem.key} className="mt-8 first:mt-0">
             <SectionTitle action={<span className="num text-xs text-muted">{sem.credits} kr.</span>}>{sem.key}</SectionTitle>
             <Card className="py-1 md:py-2">
               {sem.results.map((x) => {

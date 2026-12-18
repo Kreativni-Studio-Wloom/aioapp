@@ -64,7 +64,7 @@ export default async function SettingsPage() {
         <PushToggle vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? ""} />
       </Card>
 
-      <div id="skola" className="scroll-mt-4">
+      <div id="skola" className="mt-8 scroll-mt-4">
         <SectionTitle>Škola</SectionTitle>
         <Card>
           <SchoolSettings userId={user.id} />

@@ -25,7 +25,7 @@ export default async function AgendaPage() {
       <Updated at={newest} section="agenda" />
 
       {a.tables.map((t) => (
-        <section key={t.key}>
+        <section key={t.key} className="mt-8 first:mt-0">
           <SectionTitle>{t.label}</SectionTitle>
           <Updated at={t.cache?.fetchedAt} error={t.cache?.error} className="mb-2" />
           {t.cache?.data.rows.length ? <DataTable table={t.cache.data} docs={t.key === "documents"} /> : <Empty title="Nic tu není">{t.cache ? "SIS v této sekci nic nevede." : "Zatím nenačteno, zkus Obnovit."}</Empty>}

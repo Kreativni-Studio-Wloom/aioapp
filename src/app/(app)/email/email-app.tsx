@@ -145,6 +145,7 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
   const swipe = useSwipeSettings();
   const searchRef = useRef<HTMLInputElement>(null);
   const readerPane = useRef<HTMLDivElement>(null);
+  const [setToolbar, toolbarStuck] = useStuck<HTMLDivElement>();
   const reqId = useRef(0);
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
@@ -598,7 +599,12 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
         {/* ── list column ── */}
         <div className="mail-list min-w-0 md:flex md:min-h-0 md:flex-col">
           {/* mailboxes, views, categories and search stay at the top on phones while the list scrolls */}
-          <div className="max-md:sticky max-md:top-[calc(env(safe-area-inset-top)+3.5rem)] max-md:z-20 max-md:-mx-4 max-md:bg-bg max-md:px-4 max-md:before:pointer-events-none max-md:before:absolute max-md:before:inset-x-0 max-md:before:bottom-full max-md:before:h-[calc(env(safe-area-inset-top)+5rem)] max-md:before:bg-bg">
+          {/* the backdrop above it (hiding the list under the see-through top bar) only while it is stuck, so it never covers the page title */}
+          <div
+            ref={setToolbar}
+            data-stuck={toolbarStuck || undefined}
+            className="max-md:sticky max-md:top-[calc(env(safe-area-inset-top)+3.5rem)] max-md:z-20 max-md:-mx-4 max-md:bg-bg max-md:px-4 max-md:data-stuck:before:pointer-events-none max-md:data-stuck:before:absolute max-md:data-stuck:before:inset-x-0 max-md:data-stuck:before:bottom-full max-md:data-stuck:before:h-[calc(env(safe-area-inset-top)+5rem)] max-md:data-stuck:before:bg-bg"
+          >
           {/* mailboxes */}
           <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-3 md:mx-0 md:flex-wrap md:px-0">
             {meta ? (
@@ -796,6 +802,33 @@ export function EmailApp({ notice }: { notice: { error?: string; connected?: str
       <Toast toast={toast} onClose={() => setToast(null)} />
     </Shell>
   );
+}
+
+/** Whether a position: sticky element is currently pinned at its `top` (always false while it isn't sticky, e.g. on desktop). */
+function useStuck<T extends HTMLElement>() {
+  const [el, setEl] = useState<T | null>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    if (!el) return;
+    let raf = 0;
+    const check = () => {
+      raf = 0;
+      const top = parseFloat(getComputedStyle(el).top);
+      setStuck(getComputedStyle(el).position === "sticky" && !Number.isNaN(top) && el.getBoundingClientRect().top <= top + 1);
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(check);
+    };
+    check();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    return () => {
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [el]);
+  return [setEl, stuck] as const;
 }
 
 function Shell({ children, actions, fill }: { children: React.ReactNode; actions?: React.ReactNode; fill?: boolean }) {

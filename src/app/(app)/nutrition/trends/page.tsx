@@ -45,7 +45,7 @@ export default async function TrendsPage({ searchParams }: { searchParams: Promi
         <TrendsChart data={range} target={targets.kcal} />
       </Card>
 
-      <SectionTitle className="mt-6">Průměr ({base.length} {base.length === 1 ? "den" : base.length < 5 ? "dny" : "dní"} se záznamem)</SectionTitle>
+      <SectionTitle>Průměr ({base.length} {base.length === 1 ? "den" : base.length < 5 ? "dny" : "dní"} se záznamem)</SectionTitle>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Card>
           <Stat label="Energie" value={`${num(avg("kcal"))} kcal`} sub={`cíl ${num(targets.kcal)}`} />
