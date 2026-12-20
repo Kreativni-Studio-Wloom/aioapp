@@ -11,7 +11,22 @@ import { isoDate, money, pct } from "@/lib/format";
 import { cn, toNum } from "@/lib/utils";
 import { ASSET_CLASSES, CLASS_LABEL, PORTFOLIO_CURRENCIES, defaultSource, type AssetClass, type PriceSource } from "@/lib/portfolio/constants";
 import type { InstrumentHit, Liability } from "@/lib/portfolio/service";
-import { createAssetAction, deleteLiabilityAction, refreshPricesAction, searchInstrumentsAction, upsertLiabilityAction } from "./actions";
+import { brokerAction, createAssetAction, deleteLiabilityAction, refreshPricesAction, searchInstrumentsAction, upsertLiabilityAction } from "./actions";
+
+export function BrokerSync({ syncedAt, failed }: { syncedAt: string; failed: boolean }) {
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (Date.now() - Date.parse(syncedAt) < 15 * 60_000) return;
+    void brokerAction("auto").then(setError).catch(() => setError("Synchronizace Trading 212 selhala."));
+  }, [syncedAt]);
+
+  if (!failed && !error) return null;
+  return (
+    <p role="alert" className="mb-4 text-sm text-neg">
+      {error ?? "Synchronizace Trading 212 selhala."} Zobrazuji poslední uložená data.
+    </p>
+  );
+}
 
 /* ── Refresh prices ── */
 

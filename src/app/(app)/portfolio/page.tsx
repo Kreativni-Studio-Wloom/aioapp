@@ -1,4 +1,3 @@
-import { BrokerPanel } from "./broker-panel";
 import Link from "next/link";
 import { after } from "next/server";
 import { Card, Empty, PageHeader, SectionTitle, Stat } from "@/components/ui";
@@ -7,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { isoDate, money, pct } from "@/lib/format";
 import { getNetWorthHistory, getPortfolioOverview, pricesStale, storeNetWorthSnapshot } from "@/lib/portfolio/service";
 import { NetWorthChart } from "./charts";
-import { AddAssetButton, Collapsible, LiabilitiesSection, RefreshButton } from "./overview-client";
+import { AddAssetButton, BrokerSync, Collapsible, LiabilitiesSection, RefreshButton } from "./overview-client";
 import { AllocationBars, HoldingCard, PlText, RebalanceList } from "./parts";
 
 export default async function PortfolioPage() {
@@ -42,7 +41,7 @@ export default async function PortfolioPage() {
         }
       />
 
-      <BrokerPanel broker={o.broker} />
+      {o.broker && <BrokerSync {...o.broker} />}
 
       {!hasAssets && !o.liabilities.length ? (
         <Empty title="Zatím žádná aktiva" action={<AddAssetButton label="Přidat první aktivum" />}>

@@ -1,25 +1,19 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Button, Input } from "@/components/ui";
 import type { PortfolioOverview } from "@/lib/portfolio/service";
-import { brokerAction } from "./actions";
+import { brokerAction } from "../portfolio/actions";
 
 export function BrokerPanel({ broker }: Pick<PortfolioOverview, "broker">) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const syncedAt = broker?.syncedAt;
-  useEffect(() => {
-    if (!syncedAt || Date.now() - Date.parse(syncedAt) < 900000) return;
-    start(async () => setError(await brokerAction("auto")));
-  }, [syncedAt]);
-
   function run(mode: "sync" | "connect" | "disconnect", form?: FormData) {
     start(async () => setError(await brokerAction(mode, form)));
   }
 
   return (
-    <section className="mb-4 rounded-2xl border border-line p-4 text-sm">
+    <section className="text-sm">
       {broker ? (
         <div className="flex flex-wrap items-center gap-2">
           <div className="mr-auto">

@@ -1,3 +1,4 @@
+import { BrokerPanel } from "./broker-panel";
 import { cookies } from "next/headers";
 import { desc, eq } from "drizzle-orm";
 import { db, t } from "@/db";
@@ -20,6 +21,10 @@ export const metadata = { title: "Nastavení" };
 export default async function SettingsPage() {
   const user = await requireUser();
   const [profile] = await db.select().from(t.profiles).where(eq(t.profiles.userId, user.id));
+  const [broker] = await db
+    .select({ syncedAt: t.trading212Accounts.syncedAt, failed: t.trading212Accounts.failed })
+    .from(t.trading212Accounts)
+    .where(eq(t.trading212Accounts.userId, user.id));
   const keys = await db
     .select({ id: t.apiKeys.id, name: t.apiKeys.name, prefix: t.apiKeys.prefix, lastUsedAt: t.apiKeys.lastUsedAt, createdAt: t.apiKeys.createdAt })
     .from(t.apiKeys)
@@ -109,6 +114,11 @@ export default async function SettingsPage() {
       </Card>
 
       <SectionTitle>API a integrace</SectionTitle>
+      <div id="trading212" className="mb-3 scroll-mt-4">
+        <Card>
+          <BrokerPanel broker={broker ? { syncedAt: broker.syncedAt.toISOString(), failed: broker.failed } : null} />
+        </Card>
+      </div>
       <Card>
         <p className="mb-4 text-sm text-muted">
           Osobní API klíče pro REST API (<code className="text-fg-soft">/api/v1</code>), MCP server pro Clauda (<code className="text-fg-soft">/api/mcp</code>) a iOS Zkratky.

@@ -250,6 +250,7 @@ export async function brokerAction(mode: "connect" | "disconnect" | "sync" | "au
     } else if (mode === "sync" || mode === "auto") {
       await sync212(id, mode === "auto");
     }
+    revalidatePath("/settings");
     revalidate();
     return null;
   } catch (e) {
