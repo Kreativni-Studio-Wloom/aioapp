@@ -1,3 +1,4 @@
+import { read212 } from "./trading212";
 /**
  * Portfolio / net-worth service. All DB logic lives here; userId is always the first argument
  * and every query is scoped by it. Returns are JSON-serialisable (dates as ISO strings).
@@ -93,6 +94,7 @@ export type Liability = {
 };
 
 export type PortfolioOverview = {
+  broker: { syncedAt: string; failed: boolean } | null;
   totalCzk: number;
   dayChangeCzk: number;
   dayChangePct: number;
@@ -808,12 +810,17 @@ export async function deleteLiability(userId: string, id: string): Promise<{ del
 /* ───────────────────────────── Overview & net worth ───────────────────────────── */
 
 export async function getPortfolioOverview(userId: string): Promise<PortfolioOverview> {
-  const [all, liabilities] = await Promise.all([listHoldings(userId, { includeArchived: true }), listLiabilities(userId)]);
+  const [all, liabilities, broker] = await Promise.all([
+    listHoldings(userId, { includeArchived: true }), listLiabilities(userId), read212(userId),
+  ]);
+  if (broker) all.push(...broker.holdings);
   const holdings = all.filter((h) => !h.archived);
   const archived = all.filter((h) => h.archived);
   const sum = (f: (h: Holding) => number) => holdings.reduce((s, h) => s + f(h), 0);
 
   const totalCzk = sum((h) => h.valueCzk);
+  holdings.sort((a, b) => b.valueCzk - a.valueCzk);
+  for (const h of holdings) h.weightPct = totalCzk ? h.valueCzk / totalCzk * 100 : 0;
   const dayChangeCzk = sum((h) => h.dayChangeCzk);
   const investedCzk = sum((h) => h.investedCzk);
   const unrealizedCzk = sum((h) => h.unrealizedCzk);
@@ -848,6 +855,7 @@ export async function getPortfolioOverview(userId: string): Promise<PortfolioOve
   const prevTotal = totalCzk - dayChangeCzk;
 
   return {
+    broker: broker && { syncedAt: broker.syncedAt, failed: broker.failed },
     totalCzk,
     dayChangeCzk,
     dayChangePct: prevTotal > 0 ? (dayChangeCzk / prevTotal) * 100 : 0,

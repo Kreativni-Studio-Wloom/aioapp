@@ -1,3 +1,4 @@
+import { BrokerPanel } from "./broker-panel";
 import Link from "next/link";
 import { after } from "next/server";
 import { Card, Empty, PageHeader, SectionTitle, Stat } from "@/components/ui";
@@ -35,11 +36,13 @@ export default async function PortfolioPage() {
         subtitle={o.pricesAsOf ? `Ceny k ${new Date(o.pricesAsOf).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : undefined}
         action={
           <>
-            {hasAssets && <RefreshButton asOf={o.pricesAsOf} auto={stale} />}
+            {o.holdings.some(h => !h.id.startsWith("212:")) && <RefreshButton asOf={o.pricesAsOf} auto={stale} />}
             <AddAssetButton />
           </>
         }
       />
+
+      <BrokerPanel broker={o.broker} />
 
       {!hasAssets && !o.liabilities.length ? (
         <Empty title="Zatím žádná aktiva" action={<AddAssetButton label="Přidat první aktivum" />}>

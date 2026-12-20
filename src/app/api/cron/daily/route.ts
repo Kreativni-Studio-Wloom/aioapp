@@ -1,3 +1,4 @@
+import { sync212 } from "@/lib/portfolio/trading212";
 /**
  * Daily job (Vercel Cron, see vercel.json). Auth: `Authorization: Bearer ${CRON_SECRET}`.
  * - ČNB FX fixing, asset prices, net-worth snapshots, recurring income
@@ -50,6 +51,7 @@ export async function GET(req: Request) {
 
   for (const u of users) {
     await step(`recurring ${u.id}`, () => generateRecurring(u.id));
+    await step(`trading212 ${u.id}`, () => sync212(u.id, true));
     await step(`networth ${u.id}`, () => snapshotNetWorth(u.id));
     await step(`stagnation ${u.id}`, async () => {
       const s = (await getStagnation(u.id)) as unknown as { exerciseName?: string }[];

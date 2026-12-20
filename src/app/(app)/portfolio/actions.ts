@@ -1,5 +1,9 @@
 "use server";
 
+import { eq } from "drizzle-orm";
+import { db, t } from "@/db";
+import { BrokerError, connect212, sync212 } from "@/lib/portfolio/trading212";
+
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
@@ -233,5 +237,22 @@ export async function importCsvAction(text: string): Promise<ActionResult<CsvImp
     return { ok: true, data: res };
   } catch (e) {
     return fail(e);
+  }
+}
+
+export async function brokerAction(mode: "connect" | "disconnect" | "sync" | "auto", form?: FormData) {
+  const { id } = await requireUser();
+  try {
+    if (mode === "connect") {
+      await connect212(id, String(form?.get("key") ?? "").trim(), String(form?.get("secret") ?? "").trim());
+    } else if (mode === "disconnect") {
+      await db.delete(t.trading212Accounts).where(eq(t.trading212Accounts.userId, id));
+    } else if (mode === "sync" || mode === "auto") {
+      await sync212(id, mode === "auto");
+    }
+    revalidate();
+    return null;
+  } catch (e) {
+    return e instanceof BrokerError ? e.message : "Trading 212 se nepodařilo načíst. Zkus to později.";
   }
 }

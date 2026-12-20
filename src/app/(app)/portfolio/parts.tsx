@@ -80,15 +80,16 @@ export function RebalanceList({ rows }: { rows: RebalanceRow[] }) {
 }
 
 export function HoldingCard({ h }: { h: Holding }) {
-  return (
-    <CardLink href={`/portfolio/${h.id}`} className="flex items-center gap-3 p-4">
+  const linked = h.id.startsWith("212:");
+  const content = (
+    <>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate font-medium">{h.name}</span>
           {h.symbol && <span className="shrink-0 text-xs text-subtle">{h.symbol}</span>}
         </div>
         <div className="num mt-0.5 truncate text-xs text-muted">
-          {CLASS_LABEL[h.class]}
+          {linked && "Trading 212 · "}{CLASS_LABEL[h.class]}
           {!h.manual && h.quantity > 0 && <> · {num(h.quantity, 6)} ks</>}
           {!h.manual && h.lastPrice != null && <> · {money(h.lastPrice, h.currency, { decimals: h.lastPrice < 10 ? 4 : 2 })}</>}
         </div>
@@ -104,8 +105,11 @@ export function HoldingCard({ h }: { h: Holding }) {
           )}
         </div>
       </div>
-    </CardLink>
+    </>
   );
+  const style = "flex items-center gap-3 p-4";
+  return linked ? <div className={cn(style, "rounded-2xl bg-card")}>{content}</div>
+    : <CardLink href={`/portfolio/${h.id}`} className={style}>{content}</CardLink>;
 }
 
 export function TimeTestBadge({ date, met }: { date: string; met: boolean }) {
