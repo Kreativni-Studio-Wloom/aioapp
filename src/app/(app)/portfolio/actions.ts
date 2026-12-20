@@ -2,7 +2,7 @@
 
 import { eq } from "drizzle-orm";
 import { db, t } from "@/db";
-import { BrokerError, connect212, sync212 } from "@/lib/portfolio/trading212";
+import { BrokerError, confirm212, preview212, sync212 } from "@/lib/portfolio/trading212";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -240,11 +240,20 @@ export async function importCsvAction(text: string): Promise<ActionResult<CsvImp
   }
 }
 
-export async function brokerAction(mode: "connect" | "disconnect" | "sync" | "auto", form?: FormData) {
+export async function previewBrokerAction(form?: FormData) {
   const { id } = await requireUser();
   try {
-    if (mode === "connect") {
-      await connect212(id, String(form?.get("key") ?? "").trim(), String(form?.get("secret") ?? "").trim());
+    return { data: await preview212(id, await svc.listHoldings(id), form) };
+  } catch (e) {
+    return { error: e instanceof BrokerError ? e.message : "Náhled se nepodařilo načíst. Zkus to později." };
+  }
+}
+
+export async function brokerAction(mode: "confirm" | "disconnect" | "sync" | "auto", token?: string, links?: Record<string, string>) {
+  const { id } = await requireUser();
+  try {
+    if (mode === "confirm") {
+      await confirm212(id, z.string().parse(token), z.record(z.string(), z.string()).parse(links));
     } else if (mode === "disconnect") {
       await db.delete(t.trading212Accounts).where(eq(t.trading212Accounts.userId, id));
     } else if (mode === "sync" || mode === "auto") {

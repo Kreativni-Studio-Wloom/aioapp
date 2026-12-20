@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { download212, withPreviousPrices } from "./trading212";
+import { candidates212, download212, withPreviousPrices } from "./trading212";
 
 test("Trading 212 uses account currency, includes reserved cash and does not add pie shares twice", async t => {
   const account = { currency: "CZK", cash: { availableToTrade: 50, inPies: 10, reservedForOrders: 5 }, investments: { currentValue: 120 } };
@@ -36,4 +36,16 @@ test("intraday refreshes keep the previous day's unit price after a buy", () => 
   const morning = withPreviousPrices(snapshot(2, 220), snapshot(1, 100), false);
   const evening = withPreviousPrices(snapshot(3, 360), morning, true);
   assert.equal(evening.positions[0].previousPrice, 100);
+});
+
+test("pairing suggests common listings, prefers ISIN and keeps cash separate", () => {
+  const local = { id: "local", class: "etf" as const, name: "Fund", symbol: "VWCE.DE", externalId: null, currency: "EUR", value: 100, quantity: 1 };
+  const position = { ticker: "VWCEd_EQ", name: "Fund", isin: "IE00BK5BQT80", value: 100, quantity: 1, cost: 90 };
+  const snapshot = { currency: "EUR", cash: 20, positions: [position, { ...position, ticker: "AAPL_US_EQ", isin: "US0378331005" }] };
+  assert.deepEqual(candidates212(local, snapshot), ["VWCEd_EQ"]);
+  assert.deepEqual(candidates212({ ...local, symbol: "aapl" }, snapshot), ["AAPL_US_EQ"]);
+  assert.deepEqual(candidates212({ ...local, externalId: "US0378331005" }, snapshot), ["AAPL_US_EQ"]);
+  assert.deepEqual(candidates212({ ...local, symbol: "MSFT" }, snapshot), []);
+  assert.deepEqual(candidates212({ ...local, class: "cash" }, snapshot), ["cash"]);
+  assert.deepEqual(candidates212({ ...local, class: "cash", currency: "USD" }, snapshot), []);
 });

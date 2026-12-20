@@ -827,8 +827,8 @@ export const sisActions = pgTable(
 export const trading212Accounts = pgTable("trading212_accounts", {
   userId: userRef().primaryKey(),
   credentials: text("credentials").notNull(),
-  snapshot: jsonb("snapshot").$type<{ currency: string; cash: number; positions: {
-    ticker: string; name: string; quantity: number; value: number; cost: number; previousPrice?: number;
+  snapshot: jsonb("snapshot").$type<{ currency: string; cash: number; links?: Record<string, string>; positions: {
+    ticker: string; isin?: string; name: string; quantity: number; value: number; cost: number; previousPrice?: number;
   }[] }>().notNull(),
   syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
   failed: boolean("failed").notNull().default(false),

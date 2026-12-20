@@ -109,6 +109,7 @@ export type PortfolioOverview = {
   rebalance: RebalanceRow[];
   holdings: Holding[];
   archived: Holding[];
+  linked: Holding[];
   liabilities: Liability[];
   /** oldest price timestamp among market-priced holdings */
   pricesAsOf: string | null;
@@ -428,9 +429,8 @@ export async function getAsset(userId: string, id: string): Promise<AssetDetail 
   ]);
   const manual = isManual(a);
   // weight within the whole portfolio
-  const all = await listHoldings(userId);
-  const total = all.reduce((s, h) => s + h.valueCzk, 0);
-  holding.weightPct = !holding.archived && total > 0 ? (holding.valueCzk / total) * 100 : 0;
+  const { totalCzk: total, linked } = await getPortfolioOverview(userId);
+  holding.weightPct = !holding.archived && !linked.some(h => h.id === id) && total > 0 ? (holding.valueCzk / total) * 100 : 0;
   return {
     asset: holding,
     transactions: txs.map(serializeTx),
@@ -813,8 +813,19 @@ export async function getPortfolioOverview(userId: string): Promise<PortfolioOve
   const [all, liabilities, broker] = await Promise.all([
     listHoldings(userId, { includeArchived: true }), listLiabilities(userId), read212(userId),
   ]);
-  if (broker) all.push(...broker.holdings);
-  const holdings = all.filter((h) => !h.archived);
+  const linked = all.filter(h => !h.archived && broker?.links[h.id]);
+  const holdings = all.filter(h => !h.archived && !broker?.links[h.id]);
+  if (broker) {
+    for (const h of broker.holdings) {
+      const originals = linked.filter(a => "212:" + broker.links[a.id] === h.id);
+      if (originals.length) {
+        h.class = originals[0].class;
+        const targets = originals.flatMap(a => a.targetPct == null ? [] : [a.targetPct]);
+        if (targets.length) h.targetPct = targets.reduce((a, b) => a + b, 0);
+      }
+      holdings.push(h);
+    }
+  }
   const archived = all.filter((h) => h.archived);
   const sum = (f: (h: Holding) => number) => holdings.reduce((s, h) => s + f(h), 0);
 
@@ -862,14 +873,15 @@ export async function getPortfolioOverview(userId: string): Promise<PortfolioOve
     investedCzk,
     unrealizedCzk,
     unrealizedPct: investedCzk > 0 ? (unrealizedCzk / investedCzk) * 100 : 0,
-    realizedCzk: sum((h) => h.realizedCzk),
-    dividendsCzk: sum((h) => h.dividendsCzk),
+    realizedCzk: sum((h) => h.realizedCzk) + linked.reduce((s, h) => s + h.realizedCzk, 0),
+    dividendsCzk: sum((h) => h.dividendsCzk) + linked.reduce((s, h) => s + h.dividendsCzk, 0),
     liabilitiesCzk,
     netWorthCzk: totalCzk - liabilitiesCzk,
     allocation,
     rebalance,
     holdings,
     archived,
+    linked,
     liabilities,
     pricesAsOf,
     fxMissing,

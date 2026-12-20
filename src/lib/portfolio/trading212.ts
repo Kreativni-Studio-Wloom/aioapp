@@ -15,7 +15,7 @@ const summary = z.object({
   investments: z.object({ currentValue: z.number() }),
 });
 const positions = z.array(z.object({
-  instrument: z.object({ name: z.string(), ticker: z.string() }),
+  instrument: z.object({ name: z.string(), ticker: z.string(), isin: z.string().nullish().transform(v => v ?? undefined) }),
   quantity: z.number().positive(),
   walletImpact: z.object({ currency, currentValue: z.number(), totalCost: z.number() }),
 }));
@@ -47,14 +47,6 @@ export async function download212(auth: string) {
   };
 }
 
-export async function connect212(userId: string, key: string, secret: string) {
-  if (!cipher.configured()) throw new BrokerError("Server nemá nastavené šifrování portfolia.");
-  if (!key || !secret || key.includes(":") || key.length + secret.length > 2048) throw new BrokerError("Vyplň oba údaje.");
-  const auth = Buffer.from(key + ":" + secret).toString("base64");
-  const snapshot = await download212(auth);
-  await db.insert(accounts).values({ userId, credentials: cipher.encrypt(JSON.stringify({ userId, auth })), snapshot, syncedAt: new Date() });
-}
-
 type Snapshot = typeof accounts.$inferSelect["snapshot"];
 
 export function withPreviousPrices(snapshot: Snapshot, old: Snapshot, sameDay: boolean) {
@@ -67,13 +59,13 @@ export async function sync212(userId: string, auto = false) {
   const [row] = await db.select().from(accounts).where(eq(accounts.userId, userId));
   if (!row || (auto && Date.now() - row.syncedAt.getTime() < 15 * 60_000)) return;
   // A disconnect or a newer sync must win over an in-flight request.
-  const current = and(eq(accounts.userId, userId), eq(accounts.syncedAt, row.syncedAt), eq(accounts.credentials, row.credentials));
+  const current = and(eq(accounts.userId, userId), eq(accounts.syncedAt, row.syncedAt), eq(accounts.credentials, row.credentials), eq(accounts.snapshot, row.snapshot));
   try {
     const data = JSON.parse(cipher.decrypt(row.credentials));
     if (data.userId !== userId) throw new Error();
     const fresh = await download212(data.auth);
     const syncedAt = new Date();
-    const snapshot = withPreviousPrices(fresh, row.snapshot, isoDate(row.syncedAt) === isoDate(syncedAt));
+    const snapshot = { ...withPreviousPrices(fresh, row.snapshot, isoDate(row.syncedAt) === isoDate(syncedAt)), links: row.snapshot.links };
     await db.update(accounts).set({ snapshot, syncedAt, failed: false }).where(current);
   } catch (e) {
     await db.update(accounts).set({ failed: true }).where(current);
@@ -106,5 +98,81 @@ export async function read212(userId: string) {
       dayChangePct: prevPrice ? 100 * dayChange / (prevPrice * p.quantity) : 0, weightPct: 0, sparkline: [],
     };
   });
-  return { holdings, syncedAt: at, failed: row.failed };
+  return { holdings, links: row.snapshot.links ?? {}, syncedAt: at, failed: row.failed };
+}
+
+type Local = Pick<Holding, "id" | "class" | "currency" | "name" | "symbol" | "externalId" | "value" | "quantity">;
+
+export function candidates212(asset: Local, snapshot: Snapshot) {
+  if (asset.class === "cash") return snapshot.cash && asset.currency === snapshot.currency ? ["cash"] : [];
+  const ids = [asset.symbol, asset.externalId].map(s => s?.trim().toUpperCase()).filter(Boolean);
+  const isin = ids.find(s => s && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(s));
+  return snapshot.positions.filter(p => {
+    if (isin && p.isin) return isin === p.isin.toUpperCase();
+    const raw = p.ticker.toUpperCase();
+    // European tickers may carry a lowercase exchange suffix, e.g. VWCEd_EQ.
+    const base = p.ticker.split("_")[0].replace(/(?<=[A-Z0-9])[a-z]$/, "").toUpperCase();
+    return ids.some(id => id === raw || id === base || id?.replace(/\.[A-Z]{1,3}$/, "") === base);
+  }).map(p => p.ticker);
+}
+
+type Draft = {
+  userId: string; created: number; auth?: string; snapshot: Snapshot;
+  locals: Local[];
+};
+
+export async function preview212(userId: string, locals: Local[], form?: FormData) {
+  if (!cipher.configured()) throw new BrokerError("Server nemá nastavené šifrování portfolia.");
+  let auth: string | undefined;
+  let snapshot: Snapshot;
+  let created: number;
+  if (form) {
+    const key = String(form.get("key") ?? "").trim();
+    const secret = String(form.get("secret") ?? "").trim();
+    if (!key || !secret || key.includes(":") || key.length + secret.length > 2048) throw new BrokerError("Vyplň oba údaje.");
+    auth = Buffer.from(key + ":" + secret).toString("base64");
+    snapshot = await download212(auth);
+    created = Date.now();
+  } else {
+    const [row] = await db.select({ snapshot: accounts.snapshot, syncedAt: accounts.syncedAt })
+      .from(accounts).where(eq(accounts.userId, userId));
+    if (!row) throw new BrokerError("Účet už není připojený.");
+    snapshot = row.snapshot;
+    created = row.syncedAt.getTime();
+  }
+  const assets = locals.filter(a => ["stock", "etf", "bond", "commodity", "other", "cash"].includes(a.class))
+    .map(({ id, name, symbol, externalId, currency, quantity, value, class: cls }) =>
+      ({ id, name, symbol, externalId, currency, quantity, value, class: cls }));
+  const draft: Draft = { userId, created, auth, snapshot, locals: assets };
+  return {
+    token: cipher.encrypt(JSON.stringify(draft)),
+    currency: snapshot.currency, cash: snapshot.cash, positions: snapshot.positions,
+    assets: assets.map(a => ({ ...a, matches: candidates212(a, snapshot), linked: snapshot.links?.[a.id] })),
+  };
+}
+
+export async function confirm212(userId: string, token: string, selected: Record<string, string>) {
+  const draft: Draft = JSON.parse(cipher.decrypt(token));
+  if (draft.userId !== userId || !draft.locals || (draft.auth && Date.now() - draft.created > 15 * 60_000)) {
+    throw new BrokerError("Náhled vypršel. Načti ho znovu.");
+  }
+  const { snapshot, auth, created } = draft;
+  const links: Record<string, string> = {};
+  const tickers = new Set(snapshot.positions.map(p => p.ticker));
+  for (const asset of draft.locals) {
+    const ticker = selected[asset.id];
+    if (ticker === undefined || ticker === "?") throw new BrokerError("Dokonči výběr u všech pozic.");
+    if (!ticker) continue;
+    const valid = asset.class === "cash" ? ticker === "cash" && snapshot.cash !== 0 : tickers.has(ticker);
+    if (!valid && snapshot.links?.[asset.id] !== ticker) throw new BrokerError("Neplatná pozice.");
+    links[asset.id] = ticker;
+  }
+  const syncedAt = new Date(created);
+  if (auth) {
+    await db.insert(accounts).values({ userId, credentials: cipher.encrypt(JSON.stringify({ userId, auth })), snapshot: { ...snapshot, links }, syncedAt });
+  } else {
+    const [updated] = await db.update(accounts).set({ snapshot: { ...snapshot, links } })
+      .where(and(eq(accounts.userId, userId), eq(accounts.syncedAt, syncedAt), eq(accounts.snapshot, snapshot))).returning({ id: accounts.userId });
+    if (!updated) throw new BrokerError("Portfolio se mezitím změnilo. Načti náhled znovu.");
+  }
 }
