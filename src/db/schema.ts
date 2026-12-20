@@ -832,4 +832,4 @@ export const trading212Accounts = pgTable("trading212_accounts", {
   }[] }>().notNull(),
   syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
   failed: boolean("failed").notNull().default(false),
-});
+}).enableRLS();
