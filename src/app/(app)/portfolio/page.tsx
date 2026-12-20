@@ -43,13 +43,6 @@ export default async function PortfolioPage() {
 
       {o.broker && <BrokerSync {...o.broker} />}
 
-      {o.linked.length > 0 && (
-        <Collapsible title={`Původní záznamy Trading 212 (${o.linked.length})`}>
-          <p className="text-sm text-muted">Tyto pozice se do hodnoty portfolia už nepočítají. Párování upravíš v Nastavení.</p>
-          {o.linked.map(h => <HoldingCard key={h.id} h={h} />)}
-        </Collapsible>
-      )}
-
       {!hasAssets && !o.liabilities.length ? (
         <Empty title="Zatím žádná aktiva" action={<AddAssetButton label="Přidat první aktivum" />}>
           Přidej akcie, ETF, krypto, hotovost nebo nemovitosti – ceny se aktualizují automaticky a čisté jmění se ukládá každý den.
