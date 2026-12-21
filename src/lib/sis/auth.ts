@@ -7,7 +7,7 @@ import { and, eq, isNull, lte, or } from "drizzle-orm";
 import { db, t } from "@/db";
 import { sisCipher } from "@/lib/crypto";
 import { sisRequest, sisUrl, SisHttpError, type CookieJar, type SisResponse } from "./http";
-import { dom, findSisId, forms, isLoggedOut } from "./parse/dom";
+import { dom, findSisId, forms, isLoggedOut, text } from "./parse/dom";
 
 const IDLE_MS = 55 * 60_000;
 const MAX_MS = 7.5 * 3600_000;
@@ -33,10 +33,15 @@ const dec = (v: string | null) => (v ? sisCipher.decrypt(v) : undefined);
 /* ── login flows (pure network; no DB) ── */
 
 function missingForm(service: string, page: SisResponse) {
+  // Only public, pre-login pages reach this branch. Never log URLs, cookies or form values.
+  const root = dom(page.text);
+  const heading = ["title", "h1", "h2", "p"].map(tag => text(root.querySelector(tag)))
+    .join(" ").replace(/\S*[@:/=]\S*|[a-z0-9_-]{18,}|[0-9.]{6,}/gi, "…").slice(0, 250);
+  console.warn("SIS public login page:", service, page.status, heading);
   const hint = /odstávk|údržb|maintenance|mimo provoz/i.test(page.text) ? "probíhá údržba"
     : /access denied|request blocked|přístup odepřen|captcha|challenge-platform|just a moment/i.test(page.text) ? "server vyžaduje ověření přístupu"
     : "server nevrátil přihlašovací stránku";
-  return new SisHttpError(`${service}: ${hint} (HTTP ${page.status}, ${page.text.length} znaků).`);
+  return new SisHttpError(`${service}: ${hint} (HTTP ${page.status}).`);
 }
 
 /** Method A: SIS's own form (login.php → POST verif.php). */
@@ -179,7 +184,7 @@ export async function getSession(userId: string, opts: SessionOpts = {}): Promis
 
 async function relogin(userId: string, a: Account, opts: SessionOpts): Promise<StoredSession> {
   // exponential back-off after outages: 2, 4, 8 … min (max 2 h)
-  if (!opts.manual && a.status === "down" && a.failCount > 0 && a.sessionUsedAt && a.lastError !== "Přihlašovací formulář SIS nenalezen") {
+  if (!opts.manual && a.status === "down" && a.failCount > 0 && a.sessionUsedAt) {
     const wait = Math.min(120, 2 ** a.failCount) * 60_000;
     if (Date.now() - a.sessionUsedAt.getTime() < wait) throw new SisAuthError("down", a.lastError ?? "SIS je nedostupný.");
   }
