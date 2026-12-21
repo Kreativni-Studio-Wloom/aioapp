@@ -755,7 +755,7 @@ export async function runDue(userId: string, deadline: number) {
   const step = async (name: string, fn: () => Promise<unknown>) => {
     if (Date.now() > deadline) return log.push(`${name}: skipped (budget)`);
     try {
-      log.push(`${name}: ${JSON.stringify(await fn()).slice(0, 120)}`);
+      log.push(`${name}: ${(JSON.stringify(await fn()) ?? "ok").slice(0, 120)}`);
     } catch (e) {
       log.push(`${name}: ERROR ${e instanceof Error ? e.message : e}`);
       if (e instanceof SisAuthError) return "auth";
@@ -772,10 +772,11 @@ export async function runDue(userId: string, deadline: number) {
   // layer 2 – session (only with a stored password, not paused, not broken)
   const sessionOk = a.passwordEnc && a.status !== "bad_password" && a.status !== "mfa" && !(a.pausedUntil && a.pausedUntil.getTime() > now);
   // An expired pause stays recorded until a session succeeds, even outside daytime sync hours.
+  let resumeFailed = false;
   if (sessionOk && (a.pausedUntil || a.status === "down")) {
-    await step("resume", () => verifySession(userId));
+    resumeFailed = (await step("resume", () => verifySession(userId))) === "auth";
   }
-  if (sessionOk && day) {
+  if (sessionOk && day && !resumeFailed) {
     const watches = (await listWatches(userId)).filter((w) => w.kind === "seat");
     const jobs: [string, number, () => Promise<unknown>][] = [
       ["watches", 8 * MIN, () => checkWatches(userId)],

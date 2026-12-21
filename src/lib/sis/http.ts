@@ -135,6 +135,7 @@ async function rawRequest(startUrl: string, jar: CookieJar, opts: RequestOpts): 
       res = await fetch(url, {
         method,
         redirect: "manual",
+        cache: "no-store",
         headers: {
           "User-Agent": UA,
           Accept: "text/html,application/xhtml+xml,text/calendar,*/*",
@@ -162,7 +163,10 @@ async function rawRequest(startUrl: string, jar: CookieJar, opts: RequestOpts): 
     }
     const contentType = res.headers.get("content-type") ?? "";
     const buf = await res.arrayBuffer();
-    if (res.status >= 500) throw new SisHttpError(`SIS vrátil chybu ${res.status}`, res.status);
+    const service = u.hostname === "cas.cuni.cz" ? "CAS" : "SIS";
+    if (res.status === 403) throw new SisHttpError(`${service} odmítl přístup ze serveru aplikace (HTTP 403).`, 403);
+    if (res.status === 429) throw new SisHttpError(`${service} dočasně omezuje počet požadavků (HTTP 429).`, 429);
+    if (res.status >= 400 && res.status !== 401) throw new SisHttpError(`${service} vrátil chybu HTTP ${res.status}.`, res.status);
     return { status: res.status, url, contentType, text: opts.binary ? "" : decode(buf, contentType), bytes: opts.binary ? new Uint8Array(buf) : undefined };
   }
   throw new SisHttpError("Příliš mnoho přesměrování");

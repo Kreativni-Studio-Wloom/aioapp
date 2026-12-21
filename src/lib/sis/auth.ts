@@ -32,12 +32,19 @@ const dec = (v: string | null) => (v ? sisCipher.decrypt(v) : undefined);
 
 /* ── login flows (pure network; no DB) ── */
 
+function missingForm(service: string, page: SisResponse) {
+  const hint = /odstávk|údržb|maintenance|mimo provoz/i.test(page.text) ? "probíhá údržba"
+    : /access denied|request blocked|přístup odepřen|captcha|challenge-platform|just a moment/i.test(page.text) ? "server vyžaduje ověření přístupu"
+    : "server nevrátil přihlašovací stránku";
+  return new SisHttpError(`${service}: ${hint} (HTTP ${page.status}, ${page.text.length} znaků).`);
+}
+
 /** Method A: SIS's own form (login.php → POST verif.php). */
 async function loginDirect(login: string, password: string, queue: string) {
   const jar: CookieJar = {};
   const page = await sisRequest(sisUrl("login.php"), jar, { queue, timeoutMs: 30_000 });
   const form = forms(dom(page.text)).find((f) => /verif\.php/.test(f.action) || "heslo" in f.fields || "login" in f.fields);
-  if (!form) throw new SisHttpError("Přihlašovací formulář SIS nenalezen");
+  if (!form) throw missingForm("SIS", page);
   const res = await sisRequest(new URL(form.action || "verif.php", page.url).toString(), jar, {
     method: "POST",
     form: { ...form.fields, login, heslo: password },
@@ -53,11 +60,11 @@ async function loginCas(login: string, password: string, queue: string) {
   const page = await sisRequest(sisUrl("index.php", { sso: "" }).replace("sso=", "sso"), jar, { queue, timeoutMs: 30_000 });
   if (!/cas\.cuni\.cz/.test(page.url)) {
     if (findSisId(page.text) && !isLoggedOut(page.text, page.url)) return finish(jar, page);
-    throw new SisHttpError("CAS přihlášení nenalezeno");
+    throw missingForm("SIS → CAS", page);
   }
-  const form = forms(dom(page.text)).find((f) => "execution" in f.fields);
-  if (!form) throw new SisHttpError("Formulář CAS nenalezen");
-  const res = await sisRequest(new URL(form.action || page.url, page.url).toString(), jar, {
+  const form = forms(dom(page.text)).find((f) => "execution" in f.fields && "password" in f.fields);
+  if (!form) throw missingForm("CAS", page);
+  const res = await sisRequest(new URL(form.action === "login" ? page.url : form.action || page.url, page.url).toString(), jar, {
     method: "POST",
     form: { ...form.fields, username: login, password, _eventId: "submit", geolocation: "" },
     queue,
@@ -90,8 +97,13 @@ export async function loginWith(login: string, password: string, method: Account
   try {
     return await loginCas(login, password, queue);
   } catch (e) {
-    if (e instanceof SisAuthError) throw e;
-    return loginDirect(login, password, queue);
+    if (e instanceof SisAuthError || (e instanceof SisHttpError && (e.status === 403 || e.status === 429))) throw e;
+    try {
+      return await loginDirect(login, password, queue);
+    } catch (fallback) {
+      if (fallback instanceof SisAuthError || !(fallback instanceof SisHttpError) || !(e instanceof SisHttpError)) throw fallback;
+      throw new SisHttpError(`Přihlášení přes CAS selhalo (${e.message}). Přímé přihlášení: ${fallback.message}`, fallback.status);
+    }
   }
 }
 
@@ -167,7 +179,7 @@ export async function getSession(userId: string, opts: SessionOpts = {}): Promis
 
 async function relogin(userId: string, a: Account, opts: SessionOpts): Promise<StoredSession> {
   // exponential back-off after outages: 2, 4, 8 … min (max 2 h)
-  if (!opts.manual && a.status === "down" && a.failCount > 0 && a.sessionUsedAt) {
+  if (!opts.manual && a.status === "down" && a.failCount > 0 && a.sessionUsedAt && a.lastError !== "Přihlašovací formulář SIS nenalezen") {
     const wait = Math.min(120, 2 ** a.failCount) * 60_000;
     if (Date.now() - a.sessionUsedAt.getTime() < wait) throw new SisAuthError("down", a.lastError ?? "SIS je nedostupný.");
   }

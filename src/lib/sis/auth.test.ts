@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import { sisCipher } from "@/lib/crypto";
-import { getSession, sisFetch } from "./auth";
+import { getSession, loginWith, sisFetch } from "./auth";
 
 const previousKey = process.env.SIS_ENCRYPTION_KEY;
 const previousConn = Reflect.get(globalThis, "__aioConn");
@@ -86,4 +86,27 @@ it("shares one login after the pause expires and clears the pending resume", asy
   assert.equal(request.mock.callCount(), 2);
   assert.deepEqual(sessions.map(s => s.sisId), [newId, newId]);
   assert.equal(row.pausedUntil, null);
+});
+
+it("reports access limits without attempting a second login or submitting credentials", async () => {
+  for (const status of [403, 429]) {
+    const request = mock.method(globalThis, "fetch", async () => new Response("denied", { status }));
+    await assert.rejects(loginWith("student", "test", "auto", `limit-${status}`), { status });
+    assert.equal(request.mock.callCount(), 1);
+    request.mock.restore();
+  }
+});
+
+it("preserves the CAS service on a relative login action and selects the password form", async () => {
+  const request = mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
+    if (url.includes("index.php")) return Response.redirect("https://cas.cuni.cz/cas/login?service=school");
+    if (url.includes("cas.cuni.cz") && opts.method === "GET") return new Response(`
+      <form action="other"><input name="execution"></form>
+      <form action="login"><input name="execution"><input name="password" type="password"></form>`);
+    if (url.includes("cas.cuni.cz")) return Response.redirect("https://is.cuni.cz/studium/verif.php");
+    return new Response(loggedIn);
+  });
+  const session = await loginWith("student", "test", "auto", "cas-form");
+  assert.equal(session.sisId, newId);
+  assert.equal(request.mock.calls[2].arguments[0], "https://cas.cuni.cz/cas/login?service=school");
 });
