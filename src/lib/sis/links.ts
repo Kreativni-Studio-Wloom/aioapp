@@ -3,6 +3,7 @@
  * Session pages go through `index.php?sso?ret=…` (the format of SIS's own login link) so the browser signs in with one tap via CAS.
  * Public pages link directly. Pure (safe for client components).
  */
+export const SIS_VERIFICATION = "SIS vyžaduje ověření člověkem a nepovolil aplikaci automatický přístup.";
 export const SIS_WEB = "https://is.cuni.cz/studium/";
 
 export function sisDeepLink(path: string, params: Record<string, string | number | undefined> = {}, opts: { public?: boolean } = {}) {

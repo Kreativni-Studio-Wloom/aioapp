@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { pauseSis, signInSis } from "../actions";
 import { hm } from "../_lib/fmt";
 import { motion } from "motion/react";
+import { SIS_VERIFICATION, sisLinks } from "@/lib/sis/links";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -44,10 +45,11 @@ export function SchoolNav() {
   );
 }
 
-export function WarmSync({ pausedUntil, status }: { pausedUntil?: number; status?: string }) {
+export function WarmSync({ pausedUntil, status, verification }: { verification: boolean; pausedUntil?: number; status?: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState("");
+  const [challenge, setChallenge] = useState(false);
   const lastManual = useRef(0);
   const blocked = status === "bad_password" || status === "mfa";
 
@@ -66,10 +68,11 @@ export function WarmSync({ pausedUntil, status }: { pausedUntil?: number; status
         const result = await res.json();
         if (disposed) return;
         const pause = result.pausedUntil ? Date.parse(result.pausedUntil) : undefined;
+        setChallenge(result.verification);
         if (pause !== pausedUntil || (result.status && result.status !== status) || (result.warm && status === "down")) router.refresh();
         if (!result.warm && !pause) setMessage("Připojení k SISu se nezdařilo. Zkusím to znovu.");
         else if (result.warm) setMessage("");
-        const delay = pause ? Math.max(1000, pause - Date.now()) : result.warm ? 15 * 60_000 : 120_000;
+        const delay = pause ? Math.max(1000, pause - Date.now()) : result.verification ? 30 * 60_000 : result.warm ? 15 * 60_000 : 120_000;
         timer = setTimeout(check, delay);
       } catch {
         if (!disposed) timer = setTimeout(check, 120_000);
@@ -96,9 +99,17 @@ export function WarmSync({ pausedUntil, status }: { pausedUntil?: number; status
     </Link>
   );
 
+  const showVerification = !pausedUntil && (verification || challenge || message === SIS_VERIFICATION);
   return (
     <span className="mt-1 flex flex-wrap items-center gap-x-3">
-      <span role="status" className="empty:hidden">{pausedUntil ? `Automatické přihlášení v ${hm(new Date(pausedUntil))}` : message}</span>
+      <span role="status" className="empty:hidden">{pausedUntil ? `Automatické přihlášení v ${hm(new Date(pausedUntil))}` : showVerification ? SIS_VERIFICATION : message}</span>
+      {showVerification && (
+        <a href={sisLinks.home()} target="_blank" rel="noopener noreferrer"
+          onClick={() => void pauseSis(60).catch(() => {})}
+          className="py-2 font-medium text-fg underline underline-offset-4">
+          Otevřít SIS a pozastavit přihlašování na 1 h
+        </a>
+      )}
       <button
         type="button"
         className="py-2 font-medium text-fg underline underline-offset-4 disabled:opacity-60"
@@ -106,6 +117,7 @@ export function WarmSync({ pausedUntil, status }: { pausedUntil?: number; status
         onClick={() => start(async () => {
           try {
             const result = pausedUntil ? await pauseSis(0) : await signInSis();
+            setChallenge(result?.message === SIS_VERIFICATION);
             setMessage(result?.message ?? "");
           } catch {
             setMessage("Přihlášení se nezdařilo. Zkus to znovu.");

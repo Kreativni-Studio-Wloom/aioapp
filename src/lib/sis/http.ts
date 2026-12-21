@@ -5,6 +5,8 @@
  * No Next imports.
  */
 
+import { SIS_VERIFICATION } from "./links";
+
 export const SIS_ORIGIN = "https://is.cuni.cz";
 export const SIS_BASE = `${SIS_ORIGIN}/studium/`;
 const UA = "AIO-school-client";
@@ -19,6 +21,12 @@ export type SisResponse = { status: number; url: string; text: string; contentTy
 export class SisHttpError extends Error {
   constructor(message: string, public status?: number) {
     super(message);
+  }
+}
+
+export class SisVerificationError extends SisHttpError {
+  constructor() {
+    super(SIS_VERIFICATION);
   }
 }
 
@@ -167,7 +175,11 @@ async function rawRequest(startUrl: string, jar: CookieJar, opts: RequestOpts): 
     if (res.status === 403) throw new SisHttpError(`${service} odmítl přístup ze serveru aplikace (HTTP 403).`, 403);
     if (res.status === 429) throw new SisHttpError(`${service} dočasně omezuje počet požadavků (HTTP 429).`, 429);
     if (res.status >= 400 && res.status !== 401) throw new SisHttpError(`${service} vrátil chybu HTTP ${res.status}.`, res.status);
-    return { status: res.status, url, contentType, text: opts.binary ? "" : decode(buf, contentType), bytes: opts.binary ? new Uint8Array(buf) : undefined };
+    const text = !opts.binary || /text\/html/i.test(contentType) ? decode(buf, contentType) : "";
+    // SIS can return the human verification page with 200 even for calendar and PDF requests.
+    if (/<title[^>]*>\s*Ověření přístupu\s*\|\s*Informační systém UK/i.test(text)
+      || /ověřte, že požadavek provádí skutečný uživatel/i.test(text)) throw new SisVerificationError();
+    return { status: res.status, url, contentType, text, bytes: opts.binary ? new Uint8Array(buf) : undefined };
   }
   throw new SisHttpError("Příliš mnoho přesměrování");
 }

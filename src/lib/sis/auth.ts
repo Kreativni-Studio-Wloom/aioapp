@@ -6,8 +6,8 @@
 import { and, eq, isNull, lte, or } from "drizzle-orm";
 import { db, t } from "@/db";
 import { sisCipher } from "@/lib/crypto";
-import { sisRequest, sisUrl, SisHttpError, type CookieJar, type SisResponse } from "./http";
-import { dom, findSisId, forms, isLoggedOut, text } from "./parse/dom";
+import { sisRequest, sisUrl, SisHttpError, SisVerificationError, type CookieJar, type SisResponse } from "./http";
+import { dom, findSisId, forms, isLoggedOut } from "./parse/dom";
 
 const IDLE_MS = 55 * 60_000;
 const MAX_MS = 7.5 * 3600_000;
@@ -33,11 +33,6 @@ const dec = (v: string | null) => (v ? sisCipher.decrypt(v) : undefined);
 /* ── login flows (pure network; no DB) ── */
 
 function missingForm(service: string, page: SisResponse) {
-  // Only public, pre-login pages reach this branch. Never log URLs, cookies or form values.
-  const root = dom(page.text);
-  const heading = ["title", "h1", "h2", "p"].map(tag => text(root.querySelector(tag)))
-    .join(" ").replace(/\S*[@:/=]\S*|[a-z0-9_-]{18,}|[0-9.]{6,}/gi, "…").slice(0, 250);
-  console.warn("SIS public login page:", service, page.status, heading);
   const hint = /odstávk|údržb|maintenance|mimo provoz/i.test(page.text) ? "probíhá údržba"
     : /access denied|request blocked|přístup odepřen|captcha|challenge-platform|just a moment/i.test(page.text) ? "server vyžaduje ověření přístupu"
     : "server nevrátil přihlašovací stránku";
@@ -102,11 +97,11 @@ export async function loginWith(login: string, password: string, method: Account
   try {
     return await loginCas(login, password, queue);
   } catch (e) {
-    if (e instanceof SisAuthError || (e instanceof SisHttpError && (e.status === 403 || e.status === 429))) throw e;
+    if (e instanceof SisAuthError || e instanceof SisVerificationError || (e instanceof SisHttpError && (e.status === 403 || e.status === 429))) throw e;
     try {
       return await loginDirect(login, password, queue);
     } catch (fallback) {
-      if (fallback instanceof SisAuthError || !(fallback instanceof SisHttpError) || !(e instanceof SisHttpError)) throw fallback;
+      if (fallback instanceof SisAuthError || fallback instanceof SisVerificationError || !(fallback instanceof SisHttpError) || !(e instanceof SisHttpError)) throw fallback;
       throw new SisHttpError(`Přihlášení přes CAS selhalo (${e.message}). Přímé přihlášení: ${fallback.message}`, fallback.status);
     }
   }

@@ -1,3 +1,4 @@
+import { SIS_VERIFICATION } from "@/lib/sis/links";
 import { userFromRequest } from "@/lib/auth";
 import { REFRESH_SECTIONS, refreshSection, verifySession, getStatus, type RefreshSection } from "@/lib/sis/service";
 
@@ -6,9 +7,13 @@ export async function GET(req: Request) {
   const user = await userFromRequest(req);
   if (!user) return Response.json({ error: "Nepřihlášen" }, { status: 401 });
   if (req.headers.get("sec-fetch-site") === "cross-site") return new Response(null, { status: 403 });
-  const warm = await verifySession(user.id).catch(() => false);
+  let verification = false;
+  const warm = await verifySession(user.id).catch((e) => {
+    verification = e instanceof Error && e.message === SIS_VERIFICATION;
+    return false;
+  });
   const status = warm ? null : await getStatus(user.id);
-  return Response.json({ warm, pausedUntil: status?.pausedUntil, status: status?.status }, { headers: { "cache-control": "no-store" } });
+  return Response.json({ warm, verification: verification || status?.lastError === SIS_VERIFICATION, pausedUntil: status?.pausedUntil, status: status?.status }, { headers: { "cache-control": "no-store" } });
 }
 
 export const maxDuration = 120;

@@ -1,4 +1,5 @@
 import { Suspense, type ReactNode } from "react";
+import { SIS_VERIFICATION } from "@/lib/sis/links";
 import { PageHeader } from "@/components/ui";
 import { SchoolNav, WarmSync } from "./_components/nav";
 import { schoolCtx } from "./_lib/server";
@@ -11,7 +12,7 @@ async function Subtitle() {
   return (
     <>
       {connected ? status.studyLabel || status.displayName || status.login : "SIS nepřipojen"}
-      {status.hasPassword && <WarmSync pausedUntil={status.pausedUntil?.getTime()} status={status.status} />}
+      {status.hasPassword && <WarmSync verification={status.lastError === SIS_VERIFICATION} pausedUntil={status.pausedUntil?.getTime()} status={status.status} />}
     </>
   );
 }

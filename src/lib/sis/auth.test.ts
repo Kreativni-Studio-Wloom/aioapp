@@ -110,3 +110,15 @@ it("preserves the CAS service on a relative login action and selects the passwor
   assert.equal(session.sisId, newId);
   assert.equal(request.mock.calls[2].arguments[0], "https://cas.cuni.cz/cas/login?service=school");
 });
+
+it("stops at the SIS human verification page even with HTTP 200", async () => {
+  const request = mock.method(globalThis, "fetch", async () => new Response(
+    "<title>Ověření přístupu | Informační systém UK</title><p>Před pokračováním ověřte, že požadavek provádí skutečný uživatel.</p>",
+    { headers: { "content-type": "text/html" } },
+  ));
+  await assert.rejects(loginWith("student", "test", "auto", "verification"), /ověření člověkem/);
+  assert.equal(request.mock.callCount(), 1);
+  await assert.rejects(sisFetch("doc", "index.php", {}, { binary: true }), /ověření člověkem/);
+  assert.equal(request.mock.callCount(), 2);
+  assert.equal(sisCipher.decrypt(row.sisIdEnc!), oldId);
+});

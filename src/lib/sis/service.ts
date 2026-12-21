@@ -12,7 +12,7 @@ import { db, t } from "@/db";
 import { sisCipher } from "@/lib/crypto";
 import { sendPush } from "@/lib/push";
 import { getAccount, logoff, loginWith, SisAuthError, sisFetch } from "./auth";
-import { sisRequest, sisUrl } from "./http";
+import { sisRequest, sisUrl, SisVerificationError } from "./http";
 import { diffLessons, examTypeLabel, fetchFeed, toExam, toLesson } from "./ical";
 import { parseAvailableTerms, parseMyTerms, parseTermDetail, EXAMS_PARSER_VERSION, type ExamTerm } from "./parse/exams";
 import { parseEnrolled, parseInterimGroups, parseInterimResults, parsePlan, parseResults, STUDY_PARSER_VERSION, type InterimResult, type PlanGroup } from "./parse/study";
@@ -32,7 +32,7 @@ import {
   type NewsItem,
   type StudyInfo,
 } from "./parse/misc";
-import { sisLinks } from "./links";
+import { sisLinks, SIS_VERIFICATION } from "./links";
 
 export type Lesson = typeof t.sisLessons.$inferSelect;
 export type ExamRow = typeof t.sisExamTerms.$inferSelect;
@@ -752,29 +752,39 @@ export async function runDue(userId: string, deadline: number) {
   const last = await jobTimes(userId);
   const due = (job: string, every: number) => now - (last[job] ?? 0) >= every - 2 * MIN;
   const log: string[] = [];
+  let needsVerification = !due("verification", 30 * MIN);
   const step = async (name: string, fn: () => Promise<unknown>) => {
     if (Date.now() > deadline) return log.push(`${name}: skipped (budget)`);
     try {
       log.push(`${name}: ${(JSON.stringify(await fn()) ?? "ok").slice(0, 120)}`);
     } catch (e) {
       log.push(`${name}: ERROR ${e instanceof Error ? e.message : e}`);
+      if (e instanceof SisVerificationError || (e instanceof SisAuthError && e.message === SIS_VERIFICATION)) {
+        needsVerification = true;
+        await markJob(userId, "verification");
+        // A calendar challenge can happen before the first login attempt.
+        if (e instanceof SisVerificationError && a.passwordEnc) {
+          await db.update(t.sisAccounts).set({ status: "down", lastError: SIS_VERIFICATION })
+            .where(and(eq(t.sisAccounts.userId, userId), inArray(t.sisAccounts.status, ["ok", "down", "new"])));
+        }
+      }
       if (e instanceof SisAuthError) return "auth";
     }
   };
 
   // layer 1 – token feeds (no session)
-  if (a.icalTokenEnc) {
+  if (a.icalTokenEnc && !needsVerification) {
     if (due("schedule", day ? 30 * MIN : 3 * HOUR)) await step("schedule", () => syncSchedule(userId));
-    if (due("myExams", 30 * MIN)) await step("myExams", () => syncMyExams(userId));
+    if (!needsVerification && due("myExams", 30 * MIN)) await step("myExams", () => syncMyExams(userId));
   }
   await step("reminders", () => reminders(userId));
 
   // layer 2 – session (only with a stored password, not paused, not broken)
-  const sessionOk = a.passwordEnc && a.status !== "bad_password" && a.status !== "mfa" && !(a.pausedUntil && a.pausedUntil.getTime() > now);
+  const sessionOk = !needsVerification && a.passwordEnc && a.status !== "bad_password" && a.status !== "mfa" && !(a.pausedUntil && a.pausedUntil.getTime() > now);
   // An expired pause stays recorded until a session succeeds, even outside daytime sync hours.
   let resumeFailed = false;
   if (sessionOk && (a.pausedUntil || a.status === "down")) {
-    resumeFailed = (await step("resume", () => verifySession(userId))) === "auth";
+    resumeFailed = (await step("resume", () => verifySession(userId, a.lastError === SIS_VERIFICATION))) === "auth" || needsVerification;
   }
   if (sessionOk && day && !resumeFailed) {
     const watches = (await listWatches(userId)).filter((w) => w.kind === "seat");
@@ -796,7 +806,7 @@ export async function runDue(userId: string, deadline: number) {
         if (name === "watches") await markJob(userId, "watches");
         return out;
       });
-      if (r === "auth") break;
+      if (r === "auth" || needsVerification) break;
     }
   }
   await step("push", () => pushChanges(userId));
@@ -841,7 +851,12 @@ export async function refreshSection(userId: string, section: RefreshSection) {
     if (section === "schedule" || section === "myExams") {
       const a = await getAccount(userId);
       if (a?.passwordEnc && !(a.pausedUntil && a.pausedUntil > new Date())) {
-        loginFailed = !(await verifySession(userId, true).catch(() => false));
+        try {
+          await verifySession(userId, true);
+        } catch (e) {
+          if (e instanceof Error && e.message === SIS_VERIFICATION) throw e;
+          loginFailed = true;
+        }
       }
       if (!a?.icalTokenEnc) return { ok: false, message: "Chybí token kalendáře. Znovu připoj SIS v Nastavení." };
     }
