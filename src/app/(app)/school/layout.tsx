@@ -11,7 +11,7 @@ async function Subtitle() {
   return (
     <>
       {connected ? status.studyLabel || status.displayName || status.login : "SIS nepřipojen"}
-      {connected && <WarmSync />}
+      {status.hasPassword && <WarmSync pausedUntil={status.pausedUntil?.getTime()} status={status.status} />}
     </>
   );
 }

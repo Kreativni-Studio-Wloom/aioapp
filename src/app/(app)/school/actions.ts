@@ -38,8 +38,28 @@ export async function disconnectSis() {
 /** minutes = 0 resumes. */
 export async function pauseSis(minutes: number) {
   const user = await requireUser();
-  await sis.pauseSessionSync(user.id, Math.max(0, Math.min(24 * 60, Math.round(minutes))));
+  await sis.pauseSessionSync(user.id, z.number().int().min(0).max(1440).parse(minutes));
+  const result = minutes === 0 ? await verifyLogin(user.id) : undefined;
+  revalidatePath("/school", "layout");
   revalidatePath("/settings");
+  return result;
+}
+
+async function verifyLogin(userId: string) {
+  try {
+    await sis.verifySession(userId, true);
+    return { ok: true, message: "Přihlášeno do SISu." };
+  } catch (e) {
+    return { ok: false, message: err(e) };
+  }
+}
+
+export async function signInSis() {
+  const user = await requireUser();
+  const result = await verifyLogin(user.id);
+  revalidatePath("/school", "layout");
+  revalidatePath("/settings");
+  return result;
 }
 
 export async function setSisNotify(notify: Record<string, boolean>) {

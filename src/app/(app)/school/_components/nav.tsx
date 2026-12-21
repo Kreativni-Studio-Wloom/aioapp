@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { pauseSis, signInSis } from "../actions";
+import { hm } from "../_lib/fmt";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 
@@ -42,14 +44,78 @@ export function SchoolNav() {
   );
 }
 
-/** Speculative SIS login once per session (plan §7A) – fire and forget. */
-export function WarmSync() {
+export function WarmSync({ pausedUntil, status }: { pausedUntil?: number; status?: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState("");
+  const lastManual = useRef(0);
+  const blocked = status === "bad_password" || status === "mfa";
+
   useEffect(() => {
-    try {
-      if (sessionStorage.getItem("school-warm")) return;
-      sessionStorage.setItem("school-warm", "1");
-    } catch {}
-    fetch("/api/school/sync").catch(() => {});
-  }, []);
-  return null;
+    if (blocked || pending) return;
+    let disposed = false;
+    let running = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function check() {
+      if (running || document.hidden) return;
+      running = true;
+      clearTimeout(timer);
+      try {
+        const res = await fetch("/api/school/sync", { cache: "no-store" });
+        if (!res.ok) throw new Error();
+        const result = await res.json();
+        if (disposed) return;
+        const pause = result.pausedUntil ? Date.parse(result.pausedUntil) : undefined;
+        if (pause !== pausedUntil || (result.status && result.status !== status) || (result.warm && status === "down")) router.refresh();
+        if (!result.warm && !pause) setMessage("Připojení k SISu se nezdařilo. Zkusím to znovu.");
+        else if (result.warm) setMessage("");
+        const delay = pause ? Math.max(1000, pause - Date.now()) : result.warm ? 15 * 60_000 : 120_000;
+        timer = setTimeout(check, delay);
+      } catch {
+        if (!disposed) timer = setTimeout(check, 120_000);
+      } finally {
+        running = false;
+      }
+    }
+    if (pausedUntil) timer = setTimeout(check, Math.max(0, pausedUntil - Date.now()));
+    else if (Date.now() - lastManual.current < 5000) timer = setTimeout(check, 120_000);
+    else void check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+    };
+  }, [pausedUntil, status, blocked, pending, router]);
+
+  if (blocked) return (
+    <Link href="/settings#skola" className="block py-2 underline">
+      {status === "bad_password" ? "Zadej znovu heslo do SISu" : "SIS vyžaduje další ověření"} · Nastavení
+    </Link>
+  );
+
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-x-3">
+      <span role="status" className="empty:hidden">{pausedUntil ? `Automatické přihlášení v ${hm(new Date(pausedUntil))}` : message}</span>
+      <button
+        type="button"
+        className="py-2 font-medium text-fg underline underline-offset-4 disabled:opacity-60"
+        disabled={pending}
+        onClick={() => start(async () => {
+          try {
+            const result = pausedUntil ? await pauseSis(0) : await signInSis();
+            setMessage(result?.message ?? "");
+          } catch {
+            setMessage("Přihlášení se nezdařilo. Zkus to znovu.");
+          } finally {
+            lastManual.current = Date.now();
+          }
+        })}
+      >
+        {pending ? "Přihlašuji…" : pausedUntil ? "Ukončit pauzu a přihlásit se" : "Přihlásit se do SISu"}
+      </button>
+    </span>
+  );
 }

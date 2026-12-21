@@ -11,7 +11,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-
 import { db, t } from "@/db";
 import { sisCipher } from "@/lib/crypto";
 import { sendPush } from "@/lib/push";
-import { getAccount, getSession, logoff, loginWith, SisAuthError, sisFetch } from "./auth";
+import { getAccount, logoff, loginWith, SisAuthError, sisFetch } from "./auth";
 import { sisRequest, sisUrl } from "./http";
 import { diffLessons, examTypeLabel, fetchFeed, toExam, toLesson } from "./ical";
 import { parseAvailableTerms, parseMyTerms, parseTermDetail, EXAMS_PARSER_VERSION, type ExamTerm } from "./parse/exams";
@@ -771,6 +771,10 @@ export async function runDue(userId: string, deadline: number) {
 
   // layer 2 – session (only with a stored password, not paused, not broken)
   const sessionOk = a.passwordEnc && a.status !== "bad_password" && a.status !== "mfa" && !(a.pausedUntil && a.pausedUntil.getTime() > now);
+  // An expired pause stays recorded until a session succeeds, even outside daytime sync hours.
+  if (sessionOk && (a.pausedUntil || a.status === "down")) {
+    await step("resume", () => verifySession(userId));
+  }
   if (sessionOk && day) {
     const watches = (await listWatches(userId)).filter((w) => w.kind === "seat");
     const jobs: [string, number, () => Promise<unknown>][] = [
@@ -814,9 +818,9 @@ export type RefreshSection = (typeof REFRESH_SECTIONS)[number];
 /** Pull-to-refresh: forces one section, rate limited to 1× / 30 s. */
 export async function refreshSection(userId: string, section: RefreshSection) {
   const last = await jobTimes(userId);
-  const key = section === "availableExams" ? "availableExams" : section;
-  if (Date.now() - (last[`manual:${key}`] ?? 0) < 30_000) return { ok: false, message: "Obnoveno před chvílí." };
-  await markJob(userId, `manual:${key}`);
+  const key = `manual:${section}`;
+  if (Date.now() - (last[key] ?? 0) < 30_000) return { ok: false, message: "Obnoveno před chvílí." };
+
   const map: Record<RefreshSection, () => Promise<unknown>> = {
     schedule: () => syncSchedule(userId),
     myExams: () => syncMyExams(userId),
@@ -831,24 +835,29 @@ export async function refreshSection(userId: string, section: RefreshSection) {
     enrolPlan: () => syncEnrolPlan(userId),
   };
   try {
+    let loginFailed = false;
+    // Calendar feeds work independently, even during the one-hour pause.
+    if (section === "schedule" || section === "myExams") {
+      const a = await getAccount(userId);
+      if (a?.passwordEnc && !(a.pausedUntil && a.pausedUntil > new Date())) {
+        loginFailed = !(await verifySession(userId, true).catch(() => false));
+      }
+      if (!a?.icalTokenEnc) return { ok: false, message: "Chybí token kalendáře. Znovu připoj SIS v Nastavení." };
+    }
     await map[section]();
+    await markJob(userId, key);
     await pushChanges(userId);
+    if (loginFailed) return { ok: false, message: "Kalendář aktualizován. Přihlášení do SISu se nezdařilo." };
     return { ok: true, message: "Aktualizováno." };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Obnovení selhalo." };
   }
 }
 
-/** Speculative warm-up on opening /school: makes sure a session exists before a section needs it. */
-export async function warmSession(userId: string) {
-  const a = await getAccount(userId);
-  if (!a?.passwordEnc || a.status === "bad_password" || (a.pausedUntil && a.pausedUntil > new Date())) return false;
-  try {
-    await getSession(userId);
-    return true;
-  } catch {
-    return false;
-  }
+/** A recently used cookie can already be invalid after a login on another device. */
+export async function verifySession(userId: string, manual = false) {
+  await sisFetch(userId, "index.php", {}, { manual });
+  return true;
 }
 
 /* ───────────────────────── read models ───────────────────────── */

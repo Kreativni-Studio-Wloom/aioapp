@@ -141,12 +141,12 @@ export async function executeAction(userId: string, actionId: string): Promise<A
 
   let result: ActionResult;
   try {
-    const res = await sisFetch(userId, "term_st2/index.php", a.params, { ignorePause: true });
+    const res = await sisFetch(userId, "term_st2/index.php", a.params);
     const msg = sisMessage(res.text);
     const ztid = a.params.ztid;
     let ok = true;
     if (kind !== "exam_sis_watch") {
-      const mine = parseMyTerms((await sisFetch(userId, "term_st2/index.php", { do: "zapsane" }, { ignorePause: true })).text).data;
+      const mine = parseMyTerms((await sisFetch(userId, "term_st2/index.php", { do: "zapsane" })).text).data;
       const on = mine.some((m) => m.ztid === ztid);
       ok = kind === "exam_register" ? on : !on;
       if (mine.length || kind === "exam_unregister") {

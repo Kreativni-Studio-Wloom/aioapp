@@ -27,7 +27,10 @@ export function RefreshButton({ section, className }: { section: RefreshSection 
         onClick={() =>
           start(async () => {
             let last: { ok: boolean; message: string } = { ok: true, message: "Aktualizováno." };
-            for (const s of Array.isArray(section) ? section : [section]) last = await refreshSchool(s);
+            for (const s of Array.isArray(section) ? section : [section]) {
+              const result = await refreshSchool(s);
+              if (last.ok) last = result;
+            }
             setMsg({ ok: last.ok, text: last.message });
             router.refresh();
           })

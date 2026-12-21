@@ -16,7 +16,7 @@ export async function GET(req: Request) {
   const target = sisDocTarget(new URL(req.url).searchParams.get("href") ?? "");
   if (!target) return new Response("Nepovolený odkaz", { status: 400 });
   try {
-    const res = await sisFetch(user.id, target.path, target.params, { binary: true, ignorePause: true });
+    const res = await sisFetch(user.id, target.path, target.params, { binary: true });
     if (!res.bytes || /text\/html/.test(res.contentType)) return new Response("SIS dokument nevrátil.", { status: 502 });
     // only a PDF opens inline; anything else (SVG, XML…) could run script on our origin → download
     const pdf = /^application\/pdf\b/i.test(res.contentType);
